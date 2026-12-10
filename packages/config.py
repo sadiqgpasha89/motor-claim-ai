@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     ai_total_deadline_seconds: float = 45.0
     ai_max_attempts: int = 3
     ai_max_output_tokens: int = 600
+    ai_vision_max_output_tokens: int = 2000
+    ai_vision_timeout_seconds: float = 45.0
     ai_breaker_failure_threshold: int = 3
     ai_breaker_reset_seconds: float = 30.0
     ai_daily_token_budget: int = 2_000_000

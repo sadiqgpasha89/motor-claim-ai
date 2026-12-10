@@ -7,6 +7,7 @@ Error messages carry the HTTP status and a vendor error type, never the request,
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 from dataclasses import dataclass, field
@@ -74,12 +75,22 @@ class UnsafeOutput(ModelOutageError):
 
 
 @dataclass(frozen=True)
+class ImagePart:
+    """One image sent to a vision model. The bytes are never logged; only `sha256` is recorded."""
+    mime: str
+    data: bytes
+    sha256: str
+    label: str = ""
+
+
+@dataclass(frozen=True)
 class ProviderRequest:
     task: str
     system: str
     user: str
     max_output_tokens: int
     timeout_seconds: float
+    images: tuple[ImagePart, ...] = ()
 
 
 @dataclass
@@ -161,6 +172,26 @@ def _raise_for_status(resp: httpx.Response) -> None:
     raise ProviderRejected(detail)
 
 
+def _anthropic_content(req: ProviderRequest) -> Any:
+    if not req.images:
+        return req.user
+    blocks: list[dict[str, Any]] = []
+    for i, img in enumerate(req.images):
+        blocks.append({"type": "text", "text": f"Image {i}" + (f" ({img.label})" if img.label else "") + ":"})
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": img.mime, "data": base64.b64encode(img.data).decode("ascii")}})
+    blocks.append({"type": "text", "text": req.user})
+    return blocks
+
+
+def _gemini_parts(req: ProviderRequest) -> list[dict[str, Any]]:
+    parts: list[dict[str, Any]] = []
+    for i, img in enumerate(req.images):
+        parts.append({"text": f"Image {i}" + (f" ({img.label})" if img.label else "") + ":"})
+        parts.append({"inlineData": {"mimeType": img.mime, "data": base64.b64encode(img.data).decode("ascii")}})
+    parts.append({"text": req.user})
+    return parts
+
+
 class StubClient:
     name = "stub"
     is_stub = True
@@ -180,7 +211,7 @@ class AnthropicClient:
         resp = _http(req, "POST", f"{self.base}/v1/messages",
                      {"x-api-key": self.key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
                      {"model": self.model, "max_tokens": req.max_output_tokens, "temperature": 0, "system": req.system,
-                      "messages": [{"role": "user", "content": req.user}]})
+                      "messages": [{"role": "user", "content": _anthropic_content(req)}]})
         try:
             data = resp.json()
             text = "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
@@ -201,7 +232,7 @@ class GeminiClient:
     def complete(self, req: ProviderRequest) -> ProviderResult:
         resp = _http(req, "POST", f"{self.base}/v1beta/models/{self.model}:generateContent",
                      {"x-goog-api-key": self.key, "content-type": "application/json"},
-                     {"systemInstruction": {"parts": [{"text": req.system}]}, "contents": [{"role": "user", "parts": [{"text": req.user}]}],
+                     {"systemInstruction": {"parts": [{"text": req.system}]}, "contents": [{"role": "user", "parts": _gemini_parts(req)}],
                       "generationConfig": {"temperature": 0, "maxOutputTokens": req.max_output_tokens, "responseMimeType": "application/json"}})
         try:
             data = resp.json()

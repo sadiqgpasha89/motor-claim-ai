@@ -1,0 +1,39 @@
+{
+  "version": "2026-12",
+  "description": "Thresholds and hard limits for vision-based damage assessment. Every number here was set on synthetic fixtures or by judgement, not on a labelled set of real claim photographs. Calibration status stays 'uncalibrated' until a real evaluation report (kind=real) is attached; until then the model confidence is shrunk and no detection is treated as settled.",
+  "taxonomy_version": "vehicle-exterior-v1",
+  "forensics": {
+    "min_width": 480,
+    "min_height": 360,
+    "recapture_sharpness_below": 40.0,
+    "poor_sharpness_below": 90.0,
+    "recapture_mean_luma_below": 35.0,
+    "recapture_mean_luma_above": 235.0,
+    "poor_mean_luma_below": 60.0,
+    "recapture_contrast_std_below": 12.0,
+    "poor_glare_fraction_above": 0.04,
+    "recapture_glare_fraction_above": 0.15,
+    "duplicate_hamming_at_most": 6,
+    "analysis_max_side": 512
+  },
+  "calibration": {
+    "status": "uncalibrated",
+    "evaluation_kind": null,
+    "shrink_factor": 0.85,
+    "occluded_factor": 0.8,
+    "single_view_factor": 0.92,
+    "quality_factors": {"good": 1.0, "poor": 0.8, "recapture": 0.5},
+    "bins": []
+  },
+  "thresholds": {
+    "default": {"abstain_below": 0.35, "review_below": 0.75},
+    "components": {
+      "bonnet": {"abstain_below": 0.4, "review_below": 0.8},
+      "windshield": {"abstain_below": 0.4, "review_below": 0.8},
+      "other": {"abstain_below": 0.5, "review_below": 0.9}
+    },
+    "severe_always_human_review": true
+  },
+  "never_automatic": ["beyond_repair", "total_loss", "rejection", "structural_integrity", "roadworthiness", "hidden_damage_confirmed"],
+  "model_limits": {"max_images": 8, "max_side_px": 1568, "jpeg_quality": 88}
+}

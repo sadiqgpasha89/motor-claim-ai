@@ -120,6 +120,10 @@ interface DamageReportObservation {
   };
   repair_vs_replace_rationale?: string;
   limitations?: string;
+  evidence_basis?: string;
+  decision_route?: string;
+  needs_human_confirmation?: boolean;
+  route_reasons?: string[];
 }
 
 interface DamageReport {
@@ -1866,6 +1870,16 @@ export default function Claim360Page() {
                     </span>
                   </div>
 
+                  {(data.damage_report as { evidence_basis?: string }).evidence_basis === "image_detection" ? (
+                    <div className="text-[11px] rounded border border-emerald-700 bg-emerald-950/40 text-emerald-200 px-2 py-1">
+                      Findings are located in the uploaded photographs by a vision model. They are advisory: a person confirms them, and total loss, rejection and structural safety are never decided from photos.
+                    </div>
+                  ) : (
+                    <div className="text-[11px] rounded border border-amber-600 bg-amber-950/40 text-amber-200 px-2 py-1">
+                      Not image-backed. These findings come from the claim description and file names, not from reading the photographs. A human assessor must inspect the photos.
+                    </div>
+                  )}
+                  <div className="text-[10px] text-slate-400">Schematic only: boxes show where on the vehicle, not pixel positions in a photo. Photo regions are in each observation&apos;s evidence.</div>
                   <div className="relative w-full aspect-[16/9] bg-slate-900 border border-slate-700 rounded-lg overflow-hidden">
                     <svg viewBox="0 0 100 100" className="w-full h-full">
                       {/* Stylized Top-Down / 3/4 Vehicle Wireframe */}
@@ -1903,7 +1917,7 @@ export default function Claim360Page() {
                               rx="1.5"
                             />
                             <text x={nx + 1.2} y={Math.max(5, ny - 1.2)} fill={stroke} fontSize="3.2" fontWeight="bold">
-                              {obs.damaged_component} · {Math.round(obs.component_confidence * 100)}% ({obs.repairability})
+                              {obs.damaged_component} · {Math.round(obs.component_confidence * 100)}% ({obs.repairability}){obs.needs_human_confirmation ? " · needs a person" : ""}
                             </text>
                           </g>
                         );

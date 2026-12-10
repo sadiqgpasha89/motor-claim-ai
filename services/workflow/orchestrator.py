@@ -56,6 +56,7 @@ from services.claims.state_machine import (
     validate_transition,
 )
 from services.damage_ai.assessor import assess_damage_from_evidence, validate_estimate_lines
+from services.damage_ai.vision.service import load_vision_analysis
 from services.fraud_intelligence.detector import build_entity_relationship_graph, run_fraud_and_anomaly_checks
 from services.observability.traces import build_trace_fields, resolve_human_intervention
 from services.rules_engine.loader import get_active_rule, load_rule_files
@@ -1381,7 +1382,17 @@ class ClaimOrchestrator:
                             estimated_labour_inr=Decimal(str(cost.get("labour_inr", "0.00"))),
                             estimated_paint_inr=Decimal(str(cost.get("paint_inr", "0.00"))),
                             limitations=obs["limitations"],
-                            model_version=str(resp.result.get("model_version", "cv-damage-vision-v3")),
+                            model_version=str(resp.result.get("model_version", "no-vision-model:claim-text-and-filename-heuristic-v3"))[:160],
+                            evidence_basis=str(obs.get("evidence_basis", "claim_text_and_filename_heuristic")),
+                            decision_route=str(obs.get("decision_route", "human_review")),
+                            needs_human_confirmation=bool(obs.get("needs_human_confirmation", True)),
+                            model_provenance=_json_safe(
+                                {
+                                    **((resp.result.get("vision") or {}).get("provenance") or {}),
+                                    "detection_ids": obs.get("detection_ids", []),
+                                    "route_reasons": obs.get("route_reasons", []),
+                                }
+                            ) if obs.get("evidence_basis") == "image_detection" else None,
                         )
                     )
                 self.db.flush()
@@ -2659,12 +2670,17 @@ class ClaimOrchestrator:
                 if vehicle
                 else {"registration_number": claim.vehicle_reg_input, "is_ev": claim.ev_battery_impacted}
             )
+            vision_analysis = load_vision_analysis(
+                evidences,
+                claim_context={"incident_type": getattr(claim, "peril_cause", None), "is_ev": bool(claim.ev_battery_impacted)},
+            )
             payload = assess_damage_from_evidence(
                 claim_description=claim.incident_description,
                 is_ev=vehicle.is_ev if vehicle else claim.ev_battery_impacted,
                 ev_battery_impacted=claim.ev_battery_impacted,
                 image_records=img_records,
                 vehicle_info=veh_info,
+                vision_analysis=vision_analysis,
             )
             return {"assessment_payload": payload}
 

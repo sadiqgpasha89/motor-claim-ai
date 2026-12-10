@@ -895,6 +895,9 @@ class DamageAssessmentAgent(BoundedAgent):
         additional_reqs = list(res.get("additional_photo_requests", []))
         human_routing = dict(res.get("human_assessor_routing", {}))
         route_to_human = bool(human_routing.get("route_to_human_assessor", bool(recapture)))
+        # Defence in depth: whatever the assessor said, an image-backed finding that needs a person never completes unattended.
+        if any(o.get("needs_human_confirmation") and o.get("evidence_basis") in ("image_detection", "claim_facts") for o in observations):
+            route_to_human = True
         uncertain_components = list(human_routing.get("uncertain_components", []))
         guardrail_triggered = bool(human_routing.get("confidence_guardrail_triggered", False))
         recommended_role = str(human_routing.get("recommended_role", "surveyor"))
@@ -993,6 +996,7 @@ class DamageAssessmentAgent(BoundedAgent):
             reason_codes.append("RC_HUMAN_ASSESSOR_ROUTED")
         if res.get("ev_safety_alerts"):
             reason_codes.append("RC_EV_HV_TEARDOWN_REQUIRED")
+        reason_codes.append("RC_IMAGE_BACKED_DETECTION" if res.get("evidence_basis") == "image_detection" else "RC_NOT_IMAGE_BACKED")
 
         enriched = {
             **res,
@@ -1016,6 +1020,7 @@ class DamageAssessmentAgent(BoundedAgent):
                 "IMAGE-QUALITY-GATE-320X240",
                 "COMPONENT-CONFIDENCE-GUARDRAIL-V3",
                 "VISIBLE-VS-INFERRED-PROVENANCE",
+                "DAMAGE-VISION-POLICY-NO-AUTOMATIC-TOTAL-LOSS-OR-REJECTION",
                 f"RATE_CARD:{parts_labour.get('rate_card_id', 'RC-IN-2026-DEMO-V1')}",
             ],
             confidence=conf,

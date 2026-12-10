@@ -1,0 +1,14 @@
+{
+  "kind": "template",
+  "name": "example-format-only",
+  "note": "Format example. It has no images and proves nothing. A real manifest must be built from consented, labelled claim photographs and carry kind 'real'.",
+  "items": [
+    {
+      "image_id": "claim-0001-front.jpg",
+      "image": "claim-0001-front.jpg",
+      "labels": [
+        {"component": "front_bumper", "side": "center", "severity": "moderate", "damage_class": "dent", "bbox": [0.18, 0.52, 0.74, 0.83]}
+      ]
+    }
+  ]
+}
