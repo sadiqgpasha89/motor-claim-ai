@@ -18,7 +18,26 @@ class EnvSecretsProvider:
         return os.environ.get(name.upper())
 
 
+KNOWN_DEV_SECRETS = {
+    "demo-synthetic-dev-secret-change-in-prod-32chars",
+    "changeme",
+    "secret",
+    "dev-secret",
+}
+MIN_PROD_SECRET_LENGTH = 32
+
+
 def assert_production_secrets(settings: Settings) -> None:
-    """Refuse to start in production with the demo signing key."""
-    if settings.app_env.lower() == "production" and settings.jwt_secret_key.startswith(DEMO_SECRET_PREFIX):
-        raise RuntimeError("JWT_SECRET_KEY is still the demo value. Set a real secret before you run in production.")
+    """Fail closed: refuse to start in production with demo auth, a development secret or a weak signing key."""
+    if not settings.is_production:
+        return
+    problems: list[str] = []
+    if settings.demo_auth_enabled:
+        problems.append("DEMO_AUTH_ENABLED must be false in production (email-only login is demo-only)")
+    key = settings.jwt_secret_key
+    if key.startswith(DEMO_SECRET_PREFIX) or key.lower() in KNOWN_DEV_SECRETS:
+        problems.append("JWT_SECRET_KEY is a known development/demo value")
+    elif len(key) < MIN_PROD_SECRET_LENGTH:
+        problems.append(f"JWT_SECRET_KEY must be at least {MIN_PROD_SECRET_LENGTH} characters")
+    if problems:
+        raise RuntimeError("Refusing to start in production: " + "; ".join(problems) + ".")

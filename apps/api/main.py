@@ -12,7 +12,7 @@ from apps.api.schemas import LoginRequest
 from packages.config import get_settings
 from packages.contracts.errors import DomainError, ErrorCode, register_exception_handlers
 from packages.observability.logging import correlation_id_var
-from packages.security.auth import Role, UserContext, create_access_token, get_current_user
+from packages.security.auth import Role, UserContext, create_access_token, get_current_user, require_demo_auth
 from packages.security.ratelimit import enforce as enforce_rate_limit
 from packages.security.secrets import assert_production_secrets
 from services.claims.db import SessionLocal, get_db, init_db
@@ -23,13 +23,14 @@ from services.rules_engine.security import security_controls
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    from scripts.seed_demo import ensure_seeded
+    if get_settings().demo_auth_active:
+        from scripts.seed_demo import ensure_seeded
 
-    db = SessionLocal()
-    try:
-        ensure_seeded(db)
-    finally:
-        db.close()
+        db = SessionLocal()
+        try:
+            ensure_seeded(db)
+        finally:
+            db.close()
     yield
 
 
@@ -68,13 +69,14 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok", "service": "motor-claim-ai-api", "mode": "DEMO_SYNTHETIC"}
 
-    @app.post("/api/v1/auth/login")
+    @app.post("/api/v1/auth/login", dependencies=[Depends(require_demo_auth)])
     def login(body: LoginRequest, db: Session = Depends(get_db)):
+        """DEMO ONLY: email-only login. Not registered as available unless DEMO_AUTH_ENABLED in a non-production env."""
         u = db.query(User).filter(User.email == body.email).first()
-        if not u:
+        if not u or not u.is_active:
             # Only failed logins count, so a normal user is never throttled.
             enforce_rate_limit("failed_login", body.email.lower(), int(security_controls()["rate_limits_per_minute"]["failed_login"]))
-            raise DomainError(ErrorCode.NOT_FOUND, f"Demo user '{body.email}' not found", status_code=404)
+            raise DomainError(ErrorCode.NOT_AUTHORISED, "Invalid or inactive demo user", status_code=401)
         ctx = UserContext(
             user_id=u.id,
             tenant_id=u.tenant_id,
@@ -90,7 +92,7 @@ def create_app() -> FastAPI:
     def me(user: UserContext = Depends(get_current_user)):
         return user.model_dump()
 
-    @app.post("/api/v1/operations/seed-reset")
+    @app.post("/api/v1/operations/seed-reset", dependencies=[Depends(require_demo_auth)])
     def reset_seed(user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
         if user.role not in {Role.ADMIN, Role.CLAIMS_MANAGER}:
             raise DomainError(ErrorCode.NOT_AUTHORISED, "Admin or Claims Manager required to reset demo data", status_code=403)

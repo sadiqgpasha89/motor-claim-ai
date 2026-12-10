@@ -64,6 +64,8 @@ def create_access_token(user: UserContext) -> str:
         "partner_id": user.partner_id,
         "branch": user.branch,
         "mfa": user.mfa_verified,
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.jwt_expire_minutes)).timestamp()),
     }
@@ -73,7 +75,14 @@ def create_access_token(user: UserContext) -> str:
 def decode_access_token(token: str) -> UserContext:
     settings = get_settings()
     try:
-        data = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+        data = jwt.decode(
+            token,
+            settings.jwt_secret_key,
+            algorithms=[settings.jwt_algorithm],
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
         return UserContext(
             user_id=data["sub"],
             tenant_id=data["tenant_id"],
@@ -90,6 +99,12 @@ def decode_access_token(token: str) -> UserContext:
             "Invalid or expired authentication token",
             status_code=401,
         ) from exc
+
+
+def require_demo_auth() -> None:
+    """Dependency for demo-only endpoints (email login, user listing, seed reset). Hidden entirely when disabled."""
+    if not get_settings().demo_auth_active:
+        raise DomainError(ErrorCode.NOT_FOUND, "Not found", status_code=404)
 
 
 async def get_current_user(authorization: Optional[str] = Header(default=None)) -> UserContext:

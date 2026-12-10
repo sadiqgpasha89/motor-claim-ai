@@ -329,7 +329,7 @@ def test_mfa_step_up_gates_payment_when_enabled(client, claim_id):
 
 def test_repeated_failed_logins_are_throttled(client):
     codes = [client.post("/api/v1/auth/login", json={"email": "nobody@nowhere.in"}).status_code for _ in range(12)]
-    assert codes[:10] == [404] * 10 and codes[-1] == 429
+    assert codes[:10] == [401] * 10 and codes[-1] == 429
     assert client.post("/api/v1/auth/login", json={"email": "handler@demo.in"}).status_code == 200
 
 
