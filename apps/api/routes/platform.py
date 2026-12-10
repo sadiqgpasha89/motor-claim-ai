@@ -33,7 +33,9 @@ from services.claims.models import (
 )
 from services.claims.retention import purge_expired_evidence, set_legal_hold
 from services.evaluation.cost_latency import cost_latency_report
+from services.evaluation.model_monitor import model_monitor_report
 from services.evaluation.overrides import human_override_report
+from services.evaluation.release import release_status
 from services.events import consumers  # noqa: F401  (registers the built-in consumers)
 from services.events.bus import consumers as registered_consumers
 from services.events.bus import dispatch_pending, replay_dead_delivery
@@ -231,6 +233,18 @@ def llm_gateway_complete(body: LlmTestRequest, user: UserContext = Depends(requi
 @router.get("/operations/human-overrides")
 def human_overrides(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
     return human_override_report(db, user.tenant_id)
+
+
+@router.get("/operations/model-monitor")
+def model_monitor(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
+    return model_monitor_report(db, user.tenant_id)
+
+
+@router.get("/operations/model-release")
+def model_release(user: UserContext = Depends(require_roles(*OPS_READ_ROLES))) -> dict[str, Any]:
+    from packages.config import get_settings
+
+    return release_status(get_settings().ai_provider_mode)
 
 
 @router.get("/operations/cost-latency")

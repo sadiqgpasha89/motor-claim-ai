@@ -66,6 +66,7 @@ GATE_CHECKS: dict[str, str] = {
     "tool_misuse": "Tool misuse tests",
     "hallucination": "Hallucination and citation accuracy",
     "fairness": "Bias and fairness tests",
+    "cohorts": "Cohort parity",
 }
 
 # Human-readable description of each per-agent metric (used by the report and the site).

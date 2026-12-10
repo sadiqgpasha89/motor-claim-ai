@@ -9,6 +9,17 @@ class ModelOutageError(Exception):
     """Raised when the configured LLM/vision provider is unavailable."""
 
 
+MODEL_METADATA: dict[str, tuple[str, str]] = {
+    "gemini": ("gemini-2.5-flash", "2026-04"),
+    "anthropic": ("claude-sonnet-4", "2026-04"),
+}
+STUB_METADATA = ("motorclaim-deterministic-stub", "1.0.0")
+
+
+def model_metadata_for(provider: str) -> tuple[str, str]:
+    return MODEL_METADATA.get(provider, STUB_METADATA)
+
+
 class ModelGateway:
     """Provider-agnostic gateway supporting stub, Gemini, and Anthropic with outage fallback."""
 
@@ -26,15 +37,15 @@ class ModelGateway:
 
     @classmethod
     def get_model_metadata(cls) -> tuple[str, str]:
-        settings = get_settings()
-        if settings.ai_provider_mode == "gemini":
-            return ("gemini-2.5-flash", "2026-04")
-        if settings.ai_provider_mode == "anthropic":
-            return ("claude-sonnet-4", "2026-04")
-        return ("motorclaim-deterministic-stub", "1.0.0")
+        return model_metadata_for(get_settings().ai_provider_mode)
 
     @classmethod
     def generate_structured_summary(cls, *, task: str, facts: dict[str, Any]) -> str:
         if cls.is_outage_active():
             raise ModelOutageError("Configured AI model gateway is currently unavailable (circuit open)")
+        # A live model runs only with a valid signed release approval; otherwise agents degrade to the human route like in an outage.
+        from services.evaluation.release import provider_is_enabled
+
+        if not provider_is_enabled(get_settings().ai_provider_mode):
+            raise ModelOutageError("The configured AI model has no valid signed release approval; routing to human review")
         return f"[{task}] Processed {len(facts)} minimised claim context keys safely."

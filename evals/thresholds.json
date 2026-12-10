@@ -15,8 +15,17 @@
       "human_escalation",
       "tool_misuse",
       "hallucination",
-      "fairness"
-    ]
+      "fairness",
+      "cohorts"
+    ],
+    "cohorts": {
+      "min_cohort_size": 4,
+      "max_pass_rate_gap": {
+        "default": 0.15,
+        "scenario": 0.35
+      },
+      "note": "Strict pass rate: tracked known-gap cases count as failures, because that is what the cohort experiences. Scenario cohorts are hard by design, so the limit is wider and floored near the measured spread."
+    }
   },
   "metrics": {
     "fnol_concierge": {

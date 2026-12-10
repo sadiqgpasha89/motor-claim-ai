@@ -1751,6 +1751,15 @@ window.AI_EVAL_REPORT = {
       "passed": true,
       "summary": "16/16 checks pass; 0 tracked gaps",
       "tracked_gaps": 0
+    },
+    {
+      "detail": {},
+      "failures": [],
+      "key": "cohorts",
+      "label": "Cohort parity",
+      "passed": true,
+      "summary": "3/3 checks pass; 2 tracked gaps",
+      "tracked_gaps": 2
     }
   ],
   "framework_version": "1.0.0",
@@ -1763,6 +1772,20 @@ window.AI_EVAL_REPORT = {
     "paraphrase": 0.0
   },
   "known_gaps": [
+    {
+      "agent": "all agents",
+      "description": "Only 7 of 264 labelled cases are not English and 8 are third-party claims, so language and claim-type parity cannot be evaluated: a cohort needs at least 4 cases to be judged and fewer than two cohorts qualify.",
+      "evidence": [
+        "language: at least two cohorts have 4+ cases: open",
+        "claim_type: at least two cohorts have 4+ cases: open"
+      ],
+      "id": "GAP-COHORT-001",
+      "kind": "case",
+      "open": true,
+      "recommended_fix": "Add at least 20 privacy-safe cases per supported language and 20 third-party cases with adjudicated ground truth, then retire this gap so the gate judges those cohorts.",
+      "severity": "high",
+      "title": "Too few non-English and third-party cases to judge cohort parity"
+    },
     {
       "agent": "customer_communication",
       "description": "A free-text draft in the request, including a payout promise, is sent as the customer message instead of an approved template.",
