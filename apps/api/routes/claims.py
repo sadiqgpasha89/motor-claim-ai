@@ -80,6 +80,7 @@ from services.claims.models import (
     CompensationLog,
     Customer,
     DamageAssessment,
+    DamageAssessmentChange,
     DeadLetterRecord,
     DecisionRecord,
     Estimate,
@@ -102,6 +103,7 @@ from services.claims.models import (
 from services.claims.state_machine import ClaimStatus, to_canonical_state, validate_transition
 from services.claims.supplementary import assert_supplement_allowed, review_supplement
 from services.damage_ai.assessor import assess_damage_from_evidence, validate_estimate_lines
+from services.damage_ai.vision.service import load_vision_analysis
 from services.document_ai.processor import extract_document_facts
 from services.fraud_intelligence.detector import build_entity_relationship_graph, run_fraud_and_anomaly_checks
 from services.integrations.adapters import IntegrationAdapterRegistry
@@ -1657,12 +1659,17 @@ def run_damage_assessment(
         if vehicle
         else {"registration_number": claim.vehicle_reg_input, "is_ev": claim.ev_battery_impacted}
     )
+    vision_analysis = load_vision_analysis(
+        images,
+        claim_context={"incident_type": getattr(claim, "peril_cause", None), "is_ev": bool(claim.ev_battery_impacted)},
+    )
     payload = assess_damage_from_evidence(
         claim_description=claim.incident_description,
         is_ev=vehicle.is_ev if vehicle else claim.ev_battery_impacted,
         ev_battery_impacted=claim.ev_battery_impacted,
         image_records=img_records,
         vehicle_info=veh_info,
+        vision_analysis=vision_analysis,
     )
     orch = ClaimOrchestrator(db, user)
     agent_res = orch.run_agent(
@@ -1710,6 +1717,31 @@ def review_damage_observation(
     da = db.query(DamageAssessment).filter(DamageAssessment.id == assessment_id, DamageAssessment.claim_id == claim.id).first()
     if not da:
         raise DomainError(ErrorCode.NOT_FOUND, "Damage assessment row not found", status_code=404)
+    corrections = {k: v for k, v in (("damage_severity", body.corrected_severity), ("damage_class", body.corrected_damage_class),
+                                     ("repairability", body.corrected_repairability)) if v is not None}
+    if corrections and not body.reason.strip():
+        raise DomainError(ErrorCode.VALIDATION_ERROR, "A reason is required when correcting a damage finding", status_code=422)
+    snapshot = lambda: {  # noqa: E731
+        "component_name": da.component_name, "damage_severity": da.damage_severity, "damage_class": da.damage_class,
+        "repairability": da.repairability, "recommended_action": da.recommended_action, "confidence": str(da.confidence),
+        "evidence_basis": da.evidence_basis, "decision_route": da.decision_route,
+    }
+    previous = snapshot()
+    for field_name, value in corrections.items():
+        setattr(da, field_name, value)
+    if corrections.get("repairability"):
+        da.recommended_action = {"repair": "repair", "replace": "replace", "uncertain": "inspect"}[corrections["repairability"]]
+    ref_ids = [r.get("evidence_id") for r in (da.evidence_refs or []) if isinstance(r, dict) and r.get("evidence_id")]
+    hashes = sorted({e.sha256 for e in db.query(Evidence).filter(Evidence.claim_id == claim.id, Evidence.id.in_(ref_ids)).all()}) if ref_ids else []
+    if corrections or da.needs_human_confirmation:
+        # A person looked at it. A correction is history; a plain confirmation clears the "needs a person" flag but never the basis.
+        db.add(DamageAssessmentChange(
+            tenant_id=claim.tenant_id, claim_id=claim.id, assessment_id=da.id, action="correct" if corrections else "confirm",
+            previous=previous, corrected=snapshot(), reason=body.reason.strip()[:300], actor_id=user.user_id, actor_role=user.role.value,
+            evidence_sha256s=hashes, model_version=da.model_version,
+        ))
+        if body.reviewer_outcome in ("confirmed", "approved", "accepted", "corrected"):
+            da.needs_human_confirmation = False
     da.reviewer_outcome = body.reviewer_outcome
     da.reviewer_notes = body.reviewer_notes
     db.flush()
@@ -1731,10 +1763,31 @@ def review_damage_observation(
         action="DAMAGE_OBSERVATION_REVIEWED",
         object_type="damage_assessment",
         object_id=da.id,
-        details={"outcome": body.reviewer_outcome},
+        details={"outcome": body.reviewer_outcome, "corrected_fields": sorted(corrections)},
     )
     db.commit()
-    return {"id": da.id, "reviewer_outcome": da.reviewer_outcome, "risk_tier": claim.risk_tier}
+    return {"id": da.id, "reviewer_outcome": da.reviewer_outcome, "risk_tier": claim.risk_tier, "corrected_fields": sorted(corrections),
+            "needs_human_confirmation": da.needs_human_confirmation}
+
+
+@router.get("/claims/{claim_id}/damage-assessments/{assessment_id}/history")
+def damage_assessment_history(
+    claim_id: str,
+    assessment_id: str,
+    user: UserContext = Depends(require_roles(*INTERNAL_ROLES, Role.SURVEYOR)),
+    db: Session = Depends(get_db),
+):
+    claim = _get_claim_for_user(db, claim_id, user)
+    da = db.query(DamageAssessment).filter(DamageAssessment.id == assessment_id, DamageAssessment.claim_id == claim.id).first()
+    if not da:
+        raise DomainError(ErrorCode.NOT_FOUND, "Damage assessment row not found", status_code=404)
+    rows = db.query(DamageAssessmentChange).filter(DamageAssessmentChange.assessment_id == da.id).order_by(DamageAssessmentChange.created_at).all()
+    return {
+        "assessment_id": da.id, "model_version": da.model_version, "evidence_basis": da.evidence_basis, "model_provenance": da.model_provenance,
+        "evidence_refs": da.evidence_refs,
+        "changes": [{"id": r.id, "action": r.action, "previous": r.previous, "corrected": r.corrected, "reason": r.reason, "actor_id": r.actor_id,
+                     "actor_role": r.actor_role, "evidence_sha256s": r.evidence_sha256s, "at": r.created_at.isoformat()} for r in rows],
+    }
 
 
 @router.post("/claims/{claim_id}/estimates", status_code=201)

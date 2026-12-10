@@ -322,7 +322,30 @@ class DamageAssessment(Base):
     limitations: Mapped[str] = mapped_column(String(300), default="Assistive visual check only; hidden internal damage requires physical survey.")
     reviewer_outcome: Mapped[str] = mapped_column(String(32), default="pending")
     reviewer_notes: Mapped[str] = mapped_column(Text, default="")
-    model_version: Mapped[str] = mapped_column(String(48), default="cv-damage-vision-v3")
+    model_version: Mapped[str] = mapped_column(String(160), default="no-vision-model:claim-text-and-filename-heuristic-v3")
+    # Where the finding came from. "image_detection" means a model located it in a photo; the heuristic basis is not image-backed.
+    evidence_basis: Mapped[str] = mapped_column(String(40), default="claim_text_and_filename_heuristic")
+    decision_route: Mapped[str] = mapped_column(String(24), default="human_review")  # accepted_advisory | human_review
+    needs_human_confirmation: Mapped[bool] = mapped_column(Boolean, default=True)
+    model_provenance: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+
+
+class DamageAssessmentChange(Base):
+    """Append-only reviewer corrections to a damage finding, tied to the photographs by hash and to the model that produced it."""
+    __tablename__ = "damage_assessment_changes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), index=True)
+    assessment_id: Mapped[str] = mapped_column(String(36), ForeignKey("damage_assessments.id"), index=True)
+    action: Mapped[str] = mapped_column(String(24))  # confirm | correct | reject
+    previous: Mapped[dict] = mapped_column(JSON)
+    corrected: Mapped[dict] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    actor_id: Mapped[str] = mapped_column(String(36))
+    actor_role: Mapped[str] = mapped_column(String(40))
+    evidence_sha256s: Mapped[list] = mapped_column(JSON)
+    model_version: Mapped[str] = mapped_column(String(160), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class Estimate(Base):

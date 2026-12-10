@@ -3,6 +3,9 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from packages.config import get_settings
+from services.damage_ai.vision import candidates as vision_candidates
+from services.damage_ai.vision.policy import blocked_determinations as policy_blocked
 from services.rules_engine.knowledge import load_rate_card
 
 REQUIRED_ANGLES = ["front", "rear", "left", "right", "odometer", "closeup"]
@@ -274,6 +277,7 @@ def assess_damage_from_evidence(
     ev_battery_impacted: bool,
     image_records: list[dict[str, Any]],
     vehicle_info: dict[str, Any] | None = None,
+    vision_analysis: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rate_card = load_rate_card()
     parts_by_code = {p["part_code"]: p for p in rate_card["parts"]}
@@ -285,10 +289,18 @@ def assess_damage_from_evidence(
     per_image_quality: list[dict[str, Any]] = []
     quality_scores: list[float] = []
 
+    va_images: dict[str, Any] = (vision_analysis or {}).get("images", {})
     for idx, rec in enumerate(image_records):
-        norm_q, q_score, issues = _normalize_image_quality(rec)
-        raw_angle = str(rec.get("image_angle") or "closeup").lower()
-        loc_hint = str(rec.get("location_hint") or raw_angle).lower()
+        measured = va_images.get(str(rec.get("id") or rec.get("evidence_id") or ""))
+        if measured:
+            # Measured from the pixels, and the view comes from the model's reading of the picture. File names are not used.
+            fx = measured["forensics"]
+            norm_q, q_score, issues = fx["quality"], float(fx["quality_score"]), list(fx["issues"])
+            raw_angle, loc_hint = vision_candidates.view_to_angle(str(measured.get("view") or "unknown"))
+        else:
+            norm_q, q_score, issues = _normalize_image_quality(rec)
+            raw_angle = str(rec.get("image_angle") or "closeup").lower()
+            loc_hint = str(rec.get("location_hint") or raw_angle).lower()
         fname = str(rec.get("filename") or f"photo_{idx + 1}.jpg")
         sha = str(rec.get("sha256") or "")
         if sha and sha in seen_hashes:
@@ -687,12 +699,31 @@ def assess_damage_from_evidence(
             }
         )
 
-    # Deduplicate candidates by part_code
+    image_backed = bool(vision_analysis and vision_analysis.get("status") == "ok")
+    abstained_dets: list[dict[str, Any]] = []
+    recapture_dets: list[dict[str, Any]] = []
+    if image_backed:
+        assert vision_analysis is not None
+        # Image-backed mode: findings come from detections in the photos. Keyword and file-name guesses are dropped.
+        # Only the EV battery safety alert from the claim facts is kept, as an inferred item that a person must inspect.
+        ev_items = [c for c in candidates if c["part_code"] == "PRT-EV-BAT-TRAY"]
+        for c in ev_items:
+            c.update(evidence_basis="claim_facts", decision_route="human_review", needs_human_confirmation=True,
+                     route_reasons=["EV battery impact is reported; photos cannot clear a traction battery"])
+        candidates, abstained_dets, recapture_dets = vision_candidates.build(vision_analysis)
+        candidates.extend(ev_items)
+    else:
+        for c in candidates:
+            c.update(evidence_basis="claim_text_and_filename_heuristic", decision_route="human_review", needs_human_confirmation=True,
+                     route_reasons=["Not image-backed: derived from the claim description and file names, not from the photographs"])
+
+    # Deduplicate candidates by part_code (vision candidates may share a part for different damage; merge by identity instead)
     seen_part_codes: set[str] = set()
     unique_candidates: list[dict[str, Any]] = []
     for c in candidates:
-        if c["part_code"] not in seen_part_codes:
-            seen_part_codes.add(c["part_code"])
+        key = c["part_code"] or f"{c['damaged_component']}|{c['damage_location']}|{c['observation_type']}"
+        if key not in seen_part_codes:
+            seen_part_codes.add(key)
             unique_candidates.append(c)
     candidates = unique_candidates
 
@@ -711,6 +742,34 @@ def assess_damage_from_evidence(
                     "resolution_required": "Upload distinct original angle photographs for cross-angle corroboration.",
                 }
             )
+
+    name_by_id = {im["evidence_id"]: im["filename"] for im in normalized_images}
+    for dup in (vision_analysis or {}).get("duplicates", []):
+        if dup["kind"] == "identical_file":
+            continue  # already reported through the SHA-256 check above
+        inconsistencies.append(
+            {
+                "inconsistency_id": f"inc-neardup-{dup['a'][:8]}-{dup['b'][:8]}",
+                "type": "near_duplicate_photo",
+                "severity": "high",
+                "summary": f"'{name_by_id.get(dup['a'], dup['a'])}' and '{name_by_id.get(dup['b'], dup['b'])}' look like the same picture (perceptual distance {dup['hamming']}).",
+                "affected_components": [c["component_name"] for c in candidates],
+                "evidence_refs": [name_by_id.get(dup["a"], dup["a"]), name_by_id.get(dup["b"], dup["b"])],
+                "resolution_required": "Upload distinct original photographs; a resized or re-saved copy does not add evidence.",
+            }
+        )
+    for conf in (vision_analysis or {}).get("conflicts", []):
+        inconsistencies.append(
+            {
+                "inconsistency_id": f"inc-vis-{conf['component']}-{conf['side']}",
+                "type": "cross_photo_severity_conflict",
+                "severity": "medium",
+                "summary": f"Photos disagree: {conf['summary']}.",
+                "affected_components": [c["component_name"] for c in candidates if c["damaged_component"].lower() == conf["component"].replace("_", " ")],
+                "evidence_refs": conf["detections"],
+                "resolution_required": "Human assessor to compare the photos and confirm severity.",
+            }
+        )
 
     if vehicle["detection_status"] == "mismatch":
         inconsistencies.append(
@@ -786,18 +845,27 @@ def assess_damage_from_evidence(
     estimate_lines: list[dict[str, Any]] = []
 
     for c in candidates:
-        matched_ev = _matching_evidence_for_location(c["damage_location"], c["bbox_key"], normalized_images)
         has_inc = c["component_name"] in inconsistent_component_names
         is_inferred = c["observation_type"] == "inferred_possible"
-
-        comp_conf, conf_band, conf_factors = _calibrate_component_confidence(
-            overall_img_conf=image_quality_confidence,
-            matching_evidence=matched_ev,
-            is_inferred=is_inferred,
-            is_uncertain_cue=bool(c.get("is_uncertain_cue")),
-            has_inconsistency=has_inc,
-            repairability=c["repairability"],
-        )
+        if c.get("evidence_basis") == "image_detection":
+            matched_ev = list(c["evidence"])
+            comp_conf = float(c["confidence"])
+            conf_band = "high" if comp_conf >= 0.80 else ("medium" if comp_conf >= 0.65 else "low")
+            conf_factors = dict(c["confidence_factors"])
+            if has_inc:
+                comp_conf = round(max(0.0, comp_conf - 0.16), 3)
+                conf_factors["inconsistency_penalty"] = 0.16
+                c["needs_human_confirmation"] = True
+        else:
+            matched_ev = _matching_evidence_for_location(c["damage_location"], c["bbox_key"], normalized_images)
+            comp_conf, conf_band, conf_factors = _calibrate_component_confidence(
+                overall_img_conf=image_quality_confidence,
+                matching_evidence=matched_ev,
+                is_inferred=is_inferred,
+                is_uncertain_cue=bool(c.get("is_uncertain_cue")),
+                has_inconsistency=has_inc,
+                repairability=c["repairability"],
+            )
 
         # Guardrail: if component confidence drops below 0.72 and it was leaning replace, downgrade to uncertain!
         repairability = c["repairability"]
@@ -811,7 +879,12 @@ def assess_damage_from_evidence(
                 f"despite overall image confidence ({image_quality_confidence:.2f}); routed to human assessor."
             )
 
-        cost = _cost_breakdown_for_component(c["part_code"], repairability, parts_by_code)
+        if c["part_code"] is None:
+            repairability, rec_action = "uncertain", "inspect"
+            cost = {"parts_oem_inr": "0.00", "parts_oes_inr": "0.00", "labour_inr": "0.00", "paint_inr": "0.00", "subtotal_oem_inr": "0.00",
+                    "subtotal_oes_inr": "0.00", "estimate_range_inr": "not estimated (no rate-card part)", "action_basis": "uncertain"}
+        else:
+            cost = _cost_breakdown_for_component(c["part_code"], repairability, parts_by_code)
         parts_oem_total += Decimal(cost["parts_oem_inr"]) if repairability != "uncertain" else Decimal("0.00")
         parts_oes_total += Decimal(cost["parts_oes_inr"]) if repairability != "uncertain" else Decimal("0.00")
         labour_total += Decimal(cost["labour_inr"])
@@ -859,6 +932,11 @@ def assess_damage_from_evidence(
             "estimated_cost": cost,
             "repair_vs_replace_rationale": rationale,
             "limitations": c["limitations"],
+            "evidence_basis": c.get("evidence_basis", "claim_text_and_filename_heuristic"),
+            "decision_route": c.get("decision_route", "human_review"),
+            "needs_human_confirmation": bool(c.get("needs_human_confirmation", True)),
+            "route_reasons": list(c.get("route_reasons", [])),
+            "detection_ids": list(c.get("detection_ids", [])),
         }
         observations.append(obs_entry)
 
@@ -922,7 +1000,11 @@ def assess_damage_from_evidence(
                 "guidance": "Upload unobstructed perpendicular close-up in daylight.",
             }
         )
-    uncertain_obs = [o for o in observations if o["repairability"] == "uncertain" or o["component_confidence"] < 0.72]
+    uncertain_obs = [
+        o for o in observations
+        if o["repairability"] == "uncertain" or o["component_confidence"] < 0.72
+        or (o["evidence_basis"] == "image_detection" and o["needs_human_confirmation"])
+    ]
     if uncertain_obs and "closeup" not in uploaded_angles:
         additional_photo_requests.append(
             {
@@ -968,6 +1050,18 @@ def assess_damage_from_evidence(
         )
     if inconsistencies:
         human_reasons.append(f"{len(inconsistencies)} cross-photo / FNOL inconsistency(s) detected")
+    va_status = (vision_analysis or {}).get("status", "not_run")
+    demo_heuristic = (not image_backed) and get_settings().ai_provider_mode == "stub"
+    if not image_backed and observations and not demo_heuristic:
+        # Live mode fails closed: without an image-backed analysis, keyword and file-name guesses never stand in for the photos.
+        why = (vision_analysis or {}).get("reason") or "no photo analysis was run"
+        human_reasons.append(f"Findings are not image-backed ({why}); a human assessor must inspect the photos")
+    if recapture_dets or abstained_dets:
+        human_reasons.append(
+            f"{len(recapture_dets)} detection(s) on unusable photos and {len(abstained_dets)} too uncertain to report; a person must look at those regions"
+        )
+    if image_backed and (vision_analysis or {}).get("rejected_detections"):
+        human_reasons.append(f"{len((vision_analysis or {})['rejected_detections'])} model detection(s) were rejected as malformed")
     if ev_safety_alerts:
         human_reasons.append("Mandatory EV HV isolation & physical BMS inspection required")
 
@@ -981,6 +1075,8 @@ def assess_damage_from_evidence(
         overall_severity = "safety_critical"
     elif "severe_structural" in severities:
         overall_severity = "severe_structural"
+    elif "severe_visible" in severities:
+        overall_severity = "severe_visible"
     elif "moderate" in severities:
         overall_severity = "moderate"
     elif observations:
@@ -1015,7 +1111,7 @@ def assess_damage_from_evidence(
         {
             "field": "Damaged component",
             "value": ", ".join(o["damaged_component"] for o in observations) if observations else "none",
-            "detail": ", ".join(o["part_code"] for o in observations),
+            "detail": ", ".join(o["part_code"] or "unmapped" for o in observations),
         },
         {
             "field": "Damage severity",
@@ -1139,8 +1235,36 @@ def assess_damage_from_evidence(
         },
     ]
 
+    prov = (vision_analysis or {}).get("provenance") or {}
+    model_version = (
+        f"{prov.get('provider')}:{prov.get('response_model') or prov.get('requested_model')}@{prov.get('model_version')}"
+        if image_backed else "no-vision-model:claim-text-and-filename-heuristic-v3"
+    )
     return {
-        "model_version": "cv-damage-vision-v3",
+        "model_version": model_version,
+        "evidence_basis": "image_detection" if image_backed else "claim_text_and_filename_heuristic",
+        "demo_heuristic_only": demo_heuristic,
+        "vision": (
+            {
+                "status": va_status,
+                "reason": (vision_analysis or {}).get("reason", "") if vision_analysis else "no photo analysis was supplied",
+                "provenance": prov or None,
+                "views_detected": (vision_analysis or {}).get("views_detected", []),
+                "detections": (vision_analysis or {}).get("detections", []),
+                "abstained": [d["detection_id"] for d in abstained_dets],
+                "recapture": [d["detection_id"] for d in recapture_dets],
+                "rejected_detections": (vision_analysis or {}).get("rejected_detections", []),
+                "duplicates": (vision_analysis or {}).get("duplicates", []),
+                "conflicts": (vision_analysis or {}).get("conflicts", []),
+                "images": {k: {**{kk: vv for kk, vv in v.items() if kk != "forensics"}, "forensics": {
+                    kk: vv for kk, vv in v["forensics"].items() if kk != "dhash"}} for k, v in (vision_analysis or {}).get("images", {}).items()},
+            }
+        ),
+        "automated_determinations": {
+            "made": [],
+            "blocked": (vision_analysis or {}).get("blocked_determinations") or policy_blocked(),
+            "note": "Beyond-repair, total-loss, rejection, structural-integrity and roadworthiness are never decided from photos. A person decides.",
+        },
         "vehicle": vehicle,
         "observations": observations,
         "damage_zones": damage_zones,

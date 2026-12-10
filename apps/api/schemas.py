@@ -55,6 +55,11 @@ class FactCorrectionRequest(BaseModel):
 class DamageReviewRequest(BaseModel):
     reviewer_outcome: str
     reviewer_notes: str = ""
+    # Optional corrections to what the model found. A correction needs a reason and is kept in an append-only history.
+    corrected_severity: Optional[Literal["minor", "moderate", "severe"]] = None
+    corrected_damage_class: Optional[Literal["scratch", "dent", "crack", "shatter", "deformation", "tear", "missing_part", "paint_loss", "other"]] = None
+    corrected_repairability: Optional[Literal["repair", "replace", "uncertain"]] = None
+    reason: str = Field(default="", max_length=300)
 
 
 class EstimateLineInput(BaseModel):

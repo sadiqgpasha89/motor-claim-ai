@@ -8,6 +8,7 @@ Stub mode runs no model: its output is prefixed `[STUB]` and the invocation reco
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import threading
 import time
 import uuid
@@ -35,6 +36,8 @@ from services.agent_runtime.providers import (  # noqa: F401  (re-exported: othe
     UnsafeOutput,
 )
 from services.integrations.resilience import CircuitBreaker, CircuitOpenError, RetryPolicy
+
+VISION_TEMPLATE_VERSION = "damage-vision-v1"
 
 
 def health_record(code: str, *, ok: bool, seconds: float) -> None:
@@ -243,15 +246,15 @@ class ModelGateway:
             _record(rec)
 
     @classmethod
-    def _invoke(cls, s: Settings, task: str, facts: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
+    def _guard(cls, s: Settings, rec: dict[str, Any]):
+        """Checks shared by every model call: outage flag, provider config, release approval, budget and breaker. Returns (client, breaker); (None, None) in stub mode."""
         mode = s.ai_provider_mode
         if cls.is_outage_active():
             rec["outcome"] = "outage_flag"
             raise ModelOutageError("Configured AI model gateway is currently unavailable (circuit open)")
         client = prov.client_for(s)  # unsupported mode or a missing key fails closed here
         if mode == "stub":
-            rec.update(outcome="stub", response_model=STUB_METADATA[0], model_version=STUB_METADATA[1], attempts=0)
-            return {"summary": f"[STUB: no model was called] [{task}] Processed {len(facts)} minimised claim context keys safely.", "stub": True, **rec}
+            return client, None
         # A live model runs only with a valid signed release approval; otherwise agents degrade to the human route.
         from services.evaluation.release import provider_is_enabled
 
@@ -268,8 +271,10 @@ class ModelGateway:
         except CircuitOpenError:
             rec["outcome"] = "circuit_open"
             raise ModelOutageError("Configured AI model gateway is currently unavailable (circuit open)") from None
-        req = ProviderRequest(task=task, system=prov.SYSTEM_PROMPT, user=prov.build_user_prompt(task, facts),
-                              max_output_tokens=s.ai_max_output_tokens, timeout_seconds=s.ai_timeout_seconds)
+        return client, breaker
+
+    @classmethod
+    def _call(cls, client, breaker, req: ProviderRequest, s: Settings, rec: dict[str, Any]) -> prov.ProviderResult:
         try:
             result = cls._call_with_retries(client, req, s, rec)
         except ModelOutageError as exc:
@@ -279,9 +284,69 @@ class ModelGateway:
         breaker.record_success()
         rec["response_model"] = result.response_model
         cls._account(rec, result, req)
+        return result
+
+    @classmethod
+    def _invoke(cls, s: Settings, task: str, facts: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
+        mode = s.ai_provider_mode
+        client, breaker = cls._guard(s, rec)
+        if mode == "stub":
+            rec.update(outcome="stub", response_model=STUB_METADATA[0], model_version=STUB_METADATA[1], attempts=0)
+            return {"summary": f"[STUB: no model was called] [{task}] Processed {len(facts)} minimised claim context keys safely.", "stub": True, **rec}
+        req = ProviderRequest(task=task, system=prov.SYSTEM_PROMPT, user=prov.build_user_prompt(task, facts),
+                              max_output_tokens=s.ai_max_output_tokens, timeout_seconds=s.ai_timeout_seconds)
+        result = cls._call(client, breaker, req, s, rec)
         parsed = cls._validate(result.text, rec)
         rec["outcome"] = "ok"
         return {**parsed.model_dump(), "stub": False, **rec}
+
+    @classmethod
+    def generate_vision(cls, *, task: str, system: str, user: str, images: list[prov.ImagePart], parse: Callable[[str], Any]) -> dict[str, Any]:
+        """One image-and-text call with the same timeout, retry, breaker, budget and release-approval controls as text calls.
+
+        `parse` turns the model text into validated data or raises MalformedOutput or SchemaViolation. Stub mode has no vision model and raises.
+        Returns {"data": parsed, "invocation": record}. The record never holds image bytes, only their hashes.
+        """
+        s = get_settings()
+        mode = s.ai_provider_mode
+        agent, prompt_version = _agent_ctx.get() or (None, None)
+        rec: dict[str, Any] = {
+            "invocation_id": f"inv-{uuid.uuid4().hex[:12]}", "at": datetime.now(timezone.utc).isoformat(), "task": task, "agent": agent,
+            "provider": mode, "requested_model": None, "response_model": None, "model_version": None, "prompt_version": prompt_version,
+            "prompt_template_version": VISION_TEMPLATE_VERSION, "outcome": None, "attempts": 0, "latency_ms": 0,
+            "tokens_input": None, "tokens_output": None, "token_source": None, "cost_inr": "0", "is_stub": mode == "stub",
+            "image_count": len(images), "image_sha256": [i.sha256 for i in images],
+        }
+        t0 = time.perf_counter()
+        try:
+            with span("model.vision", provider=mode, task=task, images=len(images)) as sp:
+                client, breaker = cls._guard(s, rec)
+                if mode == "stub":
+                    rec["outcome"] = "not_configured"
+                    raise ProviderConfigError("The stub provider has no vision model; a human assessor must review the photos")
+                req = ProviderRequest(task=task, system=system, user=user, max_output_tokens=s.ai_vision_max_output_tokens,
+                                      timeout_seconds=s.ai_vision_timeout_seconds, images=tuple(images))
+                result = cls._call(client, breaker, req, s, rec)
+                try:
+                    data = parse(result.text)
+                except ModelOutageError as exc:
+                    rec["outcome"] = exc.outcome
+                    raise
+                rec["outcome"] = "ok"
+                rec["output_sha256"] = hashlib.sha256(result.text.encode("utf-8")).hexdigest()
+                sp.set(outcome=rec["outcome"], attempts=rec["attempts"])
+            health_record("model_gateway", ok=True, seconds=time.perf_counter() - t0)
+            return {"data": data, "invocation": dict(rec)}
+        except ModelOutageError as exc:
+            rec["outcome"] = rec["outcome"] or exc.outcome
+            rec["error"] = str(exc)[:200]
+            if rec["outcome"] in ("timeout", "rate_limited", "provider_error", "provider_rejected", "circuit_open", "outage_flag"):
+                health_record("model_gateway", ok=False, seconds=time.perf_counter() - t0)
+            exc.invocation = dict(rec)  # type: ignore[attr-defined]
+            raise
+        finally:
+            rec["latency_ms"] = int((time.perf_counter() - t0) * 1000)
+            _record(rec)
 
     @classmethod
     def _call_with_retries(cls, client, req: ProviderRequest, s: Settings, rec: dict[str, Any]) -> prov.ProviderResult:
