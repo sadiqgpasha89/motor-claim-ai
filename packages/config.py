@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "demo-synthetic-dev-secret-change-in-prod-32chars"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
+    # HMAC key for audit checkpoints. Falls back to the JWT secret; use a separate key held outside the database host in production.
+    audit_signing_key: str = ""
     jwt_issuer: str = "motor-claim-ai"
     jwt_audience: str = "motor-claim-ai-api"
 

@@ -640,11 +640,16 @@ class RuleVersion(Base):
 class AuditEvent(Base):
     """Append-only immutable audit and decision ledger."""
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_tenant_created", "tenant_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_audit_events_tenant_created", "tenant_id", "created_at"),
+        # One event per sequence number per tenant: concurrent writers cannot create an ambiguous chain. NULL = pre-sequence legacy rows.
+        UniqueConstraint("tenant_id", "seq", name="uq_audit_events_tenant_seq"),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    seq: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     claim_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
-    actor_id: Mapped[str] = mapped_column(String(64))
+    actor_id: Mapped[str] = mapped_column(String(64), index=True)
     actor_role: Mapped[str] = mapped_column(String(40))
     action: Mapped[str] = mapped_column(String(80), index=True)
     object_type: Mapped[str] = mapped_column(String(64))
@@ -657,6 +662,17 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     prev_event_hash: Mapped[str] = mapped_column(String(64), default="")
     event_hash: Mapped[str] = mapped_column(String(64), default="")
+
+
+class AuditCheckpoint(Base):
+    """Signed snapshot of a tenant's audit chain head. Export these to storage the database owner cannot rewrite."""
+    __tablename__ = "audit_checkpoints"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    head_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    signature: Mapped[str] = mapped_column(String(64))
 
 
 class OutboxEvent(Base):
