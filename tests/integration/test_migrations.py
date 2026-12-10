@@ -17,7 +17,8 @@ import pytest
 import sqlalchemy as sa
 
 ROOT = Path(__file__).resolve().parents[2]
-PREVIOUS_REVISION = "d3a6b8c1e275"  # last schema before the audit-ledger / outbox-relay work
+UPGRADE_FROM = ("d3a6b8c1e275", "e1f2a3b4c5d6")  # supported older revisions: upgrade from each with data
+PREVIOUS_REVISION = UPGRADE_FROM[-1]
 URL = os.environ.get("MIGRATION_TEST_DATABASE_URL") or f"sqlite:///{ROOT / 'migration_test_tmp.db'}"
 IS_SQLITE = URL.startswith("sqlite")
 
@@ -87,8 +88,9 @@ def test_fresh_database_upgrades_to_head_and_matches_the_models(fresh_db):
     assert check.returncode == 0, f"models and migrations have drifted:\n{check.stdout}\n{check.stderr}"
 
 
-def test_upgrade_from_previous_revision_preserves_existing_data(fresh_db):
-    alembic("upgrade", PREVIOUS_REVISION)
+@pytest.mark.parametrize("start", UPGRADE_FROM)
+def test_upgrade_from_older_revision_preserves_existing_data(fresh_db, start):
+    alembic("upgrade", start)
     meta = sa.MetaData()
     meta.reflect(bind=fresh_db)
     with fresh_db.begin() as conn:
@@ -109,14 +111,17 @@ def test_upgrade_from_previous_revision_preserves_existing_data(fresh_db):
         assert one("audit_events", audit["id"])["event_hash"] == "a" * 64  # history is untouched; pre-sequence rows keep seq NULL
         assert one("audit_events", audit["id"])["seq"] is None
         assert one("outbox_events", outbox["id"])["idempotency_key"] == "Event:legacy-key"
-        assert one("outbox_events", outbox["id"])["status"] == "pending"  # never delivered, so the relay will now deliver it
+        expected = "pending" if start == UPGRADE_FROM[0] else "published_mock"  # e1f2... converts never-delivered mock events to pending
+        assert one("outbox_events", outbox["id"])["status"] == expected
         assert one("tool_invocations", tool["id"])["idempotency_key"] == "tool-legacy-key"
 
 
-def test_new_head_revision_can_be_rolled_back_and_reapplied(fresh_db):
+def test_head_can_be_rolled_back_and_reapplied(fresh_db):
     alembic("upgrade", "head")
-    alembic("downgrade", PREVIOUS_REVISION)
-    assert PREVIOUS_REVISION in alembic("current").stdout
+    alembic("downgrade", "-1")
+    assert "(head)" not in alembic("current").stdout
+    alembic("downgrade", UPGRADE_FROM[0])
+    assert UPGRADE_FROM[0] in alembic("current").stdout
     alembic("upgrade", "head")
     assert alembic("check", check=False).returncode == 0
 

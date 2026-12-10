@@ -153,6 +153,26 @@ class RuleSimulateRequest(BaseModel):
     proposed_threshold_inr: Decimal = Decimal("75000.00")
 
 
+class RuleDraftRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=32)
+    payload: dict[str, Any]
+    title: str = Field(min_length=3, max_length=200)
+    jurisdiction: str = "IN"
+    source_reference: str = Field(min_length=3, max_length=500)
+    source_version: str = Field(min_length=1, max_length=64)
+    owner: str = Field(min_length=2, max_length=120)
+    effective_from: datetime
+    change_rationale: str = Field(min_length=10)
+    product_scope: str = "*"
+    tenant_scoped: bool = False
+
+
+class RuleActionRequest(BaseModel):
+    comment: str = ""
+    rationale: str = ""
+    allow_retroactive: bool = False
+
+
 class ClaimAssignRequest(BaseModel):
     assigned_handler_id: str
 

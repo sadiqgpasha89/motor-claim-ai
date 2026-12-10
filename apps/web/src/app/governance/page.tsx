@@ -14,6 +14,10 @@ interface RuleRow {
   owner: string;
   status: string;
   effective_from: string;
+  effective_to?: string | null;
+  origin?: string;
+  trust?: "demo" | "draft" | "approved_production" | "retired";
+  approvals?: { name: string; role: string }[];
   payload: Record<string, unknown>;
 }
 
@@ -140,12 +144,26 @@ export default function GovernancePage() {
               <div key={r.id} className="p-3 border border-slate-200 rounded-lg text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900">{r.rule_id} (v{r.version})</span>
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-semibold">
-                    {r.status.toUpperCase()}
+                  <span
+                    className={`px-2 py-0.5 rounded font-semibold ${
+                      r.trust === "approved_production"
+                        ? "bg-emerald-100 text-emerald-900"
+                        : r.trust === "retired"
+                          ? "bg-slate-200 text-slate-700"
+                          : r.trust === "draft"
+                            ? "bg-sky-100 text-sky-900"
+                            : "bg-amber-100 text-amber-900"
+                    }`}
+                    title={r.trust === "demo" ? "Demo seed: not approved for production use" : undefined}
+                  >
+                    {(r.trust ?? "demo").replace("_", " ").toUpperCase()} · {r.status.toUpperCase()}
                   </span>
                 </div>
                 <div className="font-medium text-slate-800">{r.title}</div>
                 <div className="text-slate-500">Source: {r.source_reference} · Owner: {r.owner}</div>
+                {r.approvals && r.approvals.length > 0 && (
+                  <div className="text-slate-500">Approved by: {r.approvals.map((a) => a.name).join(", ")}</div>
+                )}
               </div>
             ))}
           </div>
