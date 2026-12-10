@@ -667,10 +667,18 @@ def evaluate_and_persist_risk(
     escalate_state: bool = True,
 ) -> dict[str, Any]:
     """Recalculates claim risk tier on latest evidence, persists transitions, and enforces evidence preservation."""
+    from packages.config import get_settings
+    from services.rules_engine.governance import record_rule_application, resolve_rule
+
     try:
-        rules_payload = get_active_rule(db, "IN-RISK-PROCESSING-2026")
+        resolved_rule = resolve_rule(db, "IN-RISK-PROCESSING-2026", tenant_id=claim.tenant_id)
+        rules_payload = dict(resolved_rule.payload)
     except KeyError:
+        if get_settings().is_production:
+            raise  # never fall back to a bundled file in production
         rules_payload = load_rule_files()["IN-RISK-PROCESSING-2026"]
+        resolved_rule = None
+    # RuleNotApprovedError (a RuntimeError) is deliberately not caught: production fails closed without an approved rule.
 
     prev_tier = claim.risk_tier or "MEDIUM"
     prev_path = claim.operational_path or "standard"
@@ -869,6 +877,9 @@ def evaluate_and_persist_risk(
             },
         )
         if record_decision:
+            if resolved_rule is not None:
+                record_rule_application(db, tenant_id=claim.tenant_id, claim_id=claim.id, decision="risk_classification",
+                                        resolved=resolved_rule, rule_id="IN-RISK-PROCESSING-2026")
             db.add(
                 DecisionRecord(
                     tenant_id=claim.tenant_id,

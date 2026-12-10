@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from services.claims.models import RuleVersion
+from services.rules_engine.governance import content_hash, resolve_rule
 
 RULES_DIR = Path(__file__).resolve().parents[2] / "rules"
 
@@ -43,6 +44,9 @@ def sync_rules_to_db(db: Session) -> list[RuleVersion]:
                 payload=payload,
                 effective_from=eff,
                 approved_by="Synthetic Demo Compliance Seed",
+                origin="demo_seed",  # never production sign-off, whatever the file says; see services/rules_engine/governance.py
+                content_hash=content_hash(payload),
+                change_rationale="Bundled demo rule loaded from rules/*.json",
             )
             db.add(existing)
         synced.append(existing)
@@ -50,23 +54,6 @@ def sync_rules_to_db(db: Session) -> list[RuleVersion]:
     return synced
 
 
-def get_active_rule(db: Session | None, rule_id: str) -> dict[str, Any]:
-    if db is not None:
-        now = datetime.now(timezone.utc)
-        rec = (
-            db.query(RuleVersion)
-            .filter(
-                RuleVersion.rule_id == rule_id,
-                RuleVersion.status == "published",
-                RuleVersion.effective_from <= now,
-            )
-            .order_by(RuleVersion.effective_from.desc())
-            .first()
-        )
-        if rec:
-            return rec.payload
-
-    file_rules = load_rule_files()
-    if rule_id not in file_rules:
-        raise KeyError(f"Rule '{rule_id}' not found")
-    return file_rules[rule_id]
+def get_active_rule(db: Session | None, rule_id: str, *, as_of: datetime | None = None, tenant_id: str | None = None, product: str = "*") -> dict[str, Any]:
+    """Payload of the rule in force. Production resolves only governed, fully approved versions (RuleNotApprovedError otherwise)."""
+    return dict(resolve_rule(db, rule_id, as_of=as_of, tenant_id=tenant_id, product=product).payload)

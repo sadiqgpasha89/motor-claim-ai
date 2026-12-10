@@ -41,6 +41,9 @@ class Settings(BaseSettings):
 
     mfa_step_up_enabled: bool = False
 
+    # Distinct approvers (never the maker) needed before a governed rule version can be published.
+    rule_required_approvals: int = 2
+
     # Outbox relay + SLA sweeps inside the API process. Off by default; production runs services.events.worker instead or enables this.
     background_jobs_enabled: bool = False
     relay_interval_seconds: float = 5.0

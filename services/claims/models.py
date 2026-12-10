@@ -639,6 +639,34 @@ class RuleVersion(Base):
     payload: Mapped[dict] = mapped_column(JSON)
     effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Governance (see services/rules_engine/governance.py). status: draft | validated | approved | scheduled | published | superseded | retired
+    origin: Mapped[str] = mapped_column(String(16), default="demo_seed")  # demo_seed | governed. Only governed rules can be production sign-off.
+    tenant_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)  # NULL = applies to every tenant
+    product_scope: Mapped[str] = mapped_column(String(64), default="*")
+    effective_to: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    source_version: Mapped[str] = mapped_column(String(64), default="")
+    change_rationale: Mapped[str] = mapped_column(Text, default="")
+    maker_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    approvals: Mapped[list] = mapped_column(JSON, default=list)
+    validation: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class RuleApplication(Base):
+    """The exact rule version used for one decision, so a claim can be replayed with its original rules."""
+    __tablename__ = "rule_applications"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    claim_id: Mapped[str] = mapped_column(String(36), index=True)
+    decision: Mapped[str] = mapped_column(String(64))
+    rule_id: Mapped[str] = mapped_column(String(64), index=True)
+    rule_version_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)  # NULL when only a bundled file was available (non-production)
+    version: Mapped[str] = mapped_column(String(32))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    origin: Mapped[str] = mapped_column(String(16))
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class AuditEvent(Base):

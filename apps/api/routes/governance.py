@@ -6,7 +6,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from apps.api.schemas import AiOutageToggleRequest, DLQActionRequest, RuleSimulateRequest, SettlementWorkbenchRequest
+from apps.api.schemas import AiOutageToggleRequest, DLQActionRequest, RuleActionRequest, RuleDraftRequest, RuleSimulateRequest, SettlementWorkbenchRequest
 from packages.contracts.errors import DomainError, ErrorCode
 from packages.security.auth import INTERNAL_ROLES, Role, UserContext, get_current_user, require_demo_auth, require_roles
 from services.agent_runtime.contracts import AGENT_CAPABILITY_CONTRACTS, OPERATIONS_AGENTS, ORCHESTRATION_ORDER
@@ -26,6 +26,7 @@ from services.claims.models import (
 )
 from services.integrations.adapters import IntegrationAdapterRegistry
 from services.rules_engine.knowledge import HybridPolicyRetriever, load_rate_card
+from services.rules_engine import governance as rule_gov
 from services.rules_engine.loader import sync_rules_to_db
 from services.settlement.workbench import build_settlement_workbench, inputs_from_mapping
 from services.workflow.ecosystem import build_ecosystem_dashboard, serialize_provider_scorecard
@@ -77,6 +78,12 @@ def list_rules(
                 "status": r.status,
                 "effective_from": r.effective_from.isoformat(),
                 "approved_by": r.approved_by,
+                "origin": r.origin,
+                "trust": rule_gov.trust_label(r),  # demo | draft | approved_production | retired
+                "product_scope": r.product_scope,
+                "effective_to": r.effective_to.isoformat() if r.effective_to else None,
+                "content_hash": r.content_hash,
+                "approvals": r.approvals or [],
                 "payload": r.payload,
             }
             for r in rules
@@ -117,29 +124,71 @@ def simulate_rule(
 
 
 @router.post("/rules/{rule_id}/publish")
-def publish_rule(
-    rule_id: str,
-    user: UserContext = Depends(require_roles(Role.AUDITOR, Role.ADMIN)),
-    db: Session = Depends(get_db),
-):
-    rule = db.query(RuleVersion).filter(RuleVersion.rule_id == rule_id).first()
-    if not rule:
-        raise DomainError(ErrorCode.NOT_FOUND, f"Rule '{rule_id}' not found", status_code=404)
-    rule.status = "published"
-    rule.approved_by = f"{user.name} ({user.role.value})"
-    record_audit_event(
-        db,
-        tenant_id=user.tenant_id,
-        claim_id=None,
-        actor_id=user.user_id,
-        actor_role=user.role.value,
-        action="RULE_PUBLISHED",
-        object_type="rule_version",
-        object_id=rule.id,
-        details={"rule_id": rule_id, "version": rule.version},
+def publish_rule_legacy(rule_id: str, user: UserContext = Depends(require_roles(Role.AUDITOR, Role.ADMIN))):
+    """Retired shortcut. Publishing used to flip any rule to published; production rules now go through the governed workflow."""
+    raise DomainError(
+        ErrorCode.STATE_CONFLICT,
+        "Direct publish is disabled. Propose a version (POST /rules/{rule_id}/versions), validate, approve with two checkers, then publish.",
+        status_code=409,
     )
+
+
+def _rule_version(db: Session, version_id: str) -> RuleVersion:
+    rv = db.get(RuleVersion, version_id)
+    if rv is None:
+        raise DomainError(ErrorCode.NOT_FOUND, "Rule version not found", status_code=404)
+    return rv
+
+
+def _rule_view(rv: RuleVersion) -> dict:
+    return {
+        "id": rv.id, "rule_id": rv.rule_id, "version": rv.version, "status": rv.status, "origin": rv.origin, "trust": rule_gov.trust_label(rv),
+        "effective_from": rv.effective_from.isoformat(), "effective_to": rv.effective_to.isoformat() if rv.effective_to else None,
+        "approvals": rv.approvals or [], "validation": rv.validation, "content_hash": rv.content_hash,
+    }
+
+
+@router.post("/rules/{rule_id}/versions")
+def propose_rule_version(rule_id: str, body: RuleDraftRequest, user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
+    rv = rule_gov.create_draft(db, user, rule_id=rule_id, **body.model_dump())
     db.commit()
-    return {"status": "published", "rule_id": rule.rule_id, "version": rule.version, "approved_by": rule.approved_by}
+    return _rule_view(rv)
+
+
+@router.post("/rules/versions/{version_id}/validate")
+def validate_rule_version(version_id: str, user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
+    rv = rule_gov.validate_version(db, user, _rule_version(db, version_id))
+    db.commit()
+    return _rule_view(rv)
+
+
+@router.post("/rules/versions/{version_id}/approve")
+def approve_rule_version(version_id: str, body: RuleActionRequest, user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
+    rv = rule_gov.approve_version(db, user, _rule_version(db, version_id), comment=body.comment)
+    db.commit()
+    return _rule_view(rv)
+
+
+@router.post("/rules/versions/{version_id}/publish")
+def publish_rule_version(version_id: str, body: RuleActionRequest, user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
+    rv = rule_gov.publish_version(db, user, _rule_version(db, version_id), allow_retroactive=body.allow_retroactive)
+    db.commit()
+    return _rule_view(rv)
+
+
+@router.post("/rules/versions/{version_id}/retire")
+def retire_rule_version(version_id: str, body: RuleActionRequest, user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
+    rv = rule_gov.retire_version(db, user, _rule_version(db, version_id), rationale=body.rationale)
+    db.commit()
+    return _rule_view(rv)
+
+
+@router.post("/rules/versions/{version_id}/rollback")
+def rollback_rule_version(version_id: str, body: RuleActionRequest, user: UserContext = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Re-activate this previously approved version right now, as a new version (history is kept)."""
+    rv = rule_gov.rollback_to(db, user, _rule_version(db, version_id), rationale=body.rationale)
+    db.commit()
+    return _rule_view(rv)
 
 
 @router.get("/knowledge/search")
