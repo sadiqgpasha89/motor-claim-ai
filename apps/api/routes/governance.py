@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from apps.api.schemas import AiOutageToggleRequest, DLQActionRequest, RuleSimulateRequest, SettlementWorkbenchRequest
 from packages.contracts.errors import DomainError, ErrorCode
-from packages.security.auth import INTERNAL_ROLES, Role, UserContext, get_current_user, require_roles
+from packages.security.auth import INTERNAL_ROLES, Role, UserContext, get_current_user, require_demo_auth, require_roles
 from services.agent_runtime.contracts import AGENT_CAPABILITY_CONTRACTS, OPERATIONS_AGENTS, ORCHESTRATION_ORDER
 from services.agent_runtime.gateway import ModelGateway
 from services.claims.audit import record_audit_event
@@ -396,7 +396,7 @@ def run_sla_sweep(
     return res
 
 
-@router.get("/auth/users")
+@router.get("/auth/users", dependencies=[Depends(require_demo_auth)])
 def list_demo_users(db: Session = Depends(get_db)):
     users = db.query(User).order_by(User.role.asc()).all()
     return {

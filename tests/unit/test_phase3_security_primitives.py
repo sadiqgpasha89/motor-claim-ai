@@ -109,7 +109,7 @@ def test_totp_matches_rfc6238_vector_and_window():
 def test_production_refuses_the_demo_signing_key():
     with pytest.raises(RuntimeError):
         assert_production_secrets(Settings(app_env="production", jwt_secret_key="demo-synthetic-dev-secret"))
-    assert_production_secrets(Settings(app_env="production", jwt_secret_key="a-real-secret-value-0123456789abcd"))
+    assert_production_secrets(Settings(app_env="production", demo_auth_enabled=False, jwt_secret_key="a-real-secret-value-0123456789abcd"))
     assert_production_secrets(Settings(app_env="local"))
 
 

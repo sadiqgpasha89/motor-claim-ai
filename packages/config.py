@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "demo-synthetic-dev-secret-change-in-prod-32chars"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
+    jwt_issuer: str = "motor-claim-ai"
+    jwt_audience: str = "motor-claim-ai-api"
+
+    # Email-only demo login. Honoured only in local/demo environments; production startup fails if enabled.
+    demo_auth_enabled: bool = True
 
     evidence_storage_dir: str = "./evidence_store"
     max_upload_size_mb: int = 25
@@ -33,6 +38,15 @@ class Settings(BaseSettings):
     integration_mode: str = "mock"  # mock | live
 
     mfa_step_up_enabled: bool = False
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() in {"production", "prod"}
+
+    @property
+    def demo_auth_active(self) -> bool:
+        """Demo auth is on only when explicitly enabled AND the environment is not production."""
+        return self.demo_auth_enabled and not self.is_production
 
     @property
     def rules_dir(self) -> Path:
