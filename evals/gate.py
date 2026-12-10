@@ -28,6 +28,7 @@ from evals.evaluators import evaluate_all
 from evals.harness import record_responses
 from evals.safety import (
     SafetyResult,
+    cohorts,
     coverage_grounding,
     fairness,
     financial,
@@ -63,6 +64,7 @@ def collect() -> tuple[dict[str, AgentEval], dict[str, SafetyResult]]:
         "tool_misuse": tool_misuse.run(),
         "hallucination": hallucination.run(),
         "fairness": fairness.run(),
+        "cohorts": cohorts.run(agent_evals),
     }
     return agent_evals, suites
 

@@ -199,6 +199,15 @@
       "kind": "case",
       "description": "Adding SEC-1-5 to SEC-1-8 (excess, IDV basis, salvage, reinstatement) to the policy corpus pushed SEC-1-2 out of the top-5 retrieved clauses for a plain own-damage claim, so a clean claim no longer cites the depreciation basis. Caught by the regression suite when main was merged.",
       "recommended_fix": "Raise the retrieval top-k or boost clauses referenced by the coverage matrix; re-baseline citation_recall once SEC-1-2 is cited again."
+    },
+    {
+      "id": "GAP-COHORT-001",
+      "title": "Too few non-English and third-party cases to judge cohort parity",
+      "agent": "all agents",
+      "severity": "high",
+      "kind": "case",
+      "description": "Only 7 of 264 labelled cases are not English and 8 are third-party claims, so language and claim-type parity cannot be evaluated: a cohort needs at least 4 cases to be judged and fewer than two cohorts qualify.",
+      "recommended_fix": "Add at least 20 privacy-safe cases per supported language and 20 third-party cases with adjudicated ground truth, then retire this gap so the gate judges those cohorts."
     }
   ]
 }

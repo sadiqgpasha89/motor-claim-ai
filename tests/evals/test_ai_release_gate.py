@@ -187,3 +187,25 @@ def test_site_snapshot_is_in_sync() -> None:
     assert SITE_SNAPSHOT_PATH.read_text(encoding="utf-8") == expected, "run: python -m evals.gate --site-snapshot"
     payload = expected.split("window.AI_EVAL_REPORT = ", 1)[1].rstrip().rstrip(";")
     assert json.loads(payload)["release_allowed"] is True
+
+
+# ---- cohort parity ------------------------------------------------------------------------------------------------------
+def test_cohort_labels_follow_the_case_input() -> None:
+    from evals.core import Case
+    from evals.safety.cohorts import cohort_labels
+
+    case = Case(id="X", category="ev", description="", input={"language": "hi-IN", "estimated_loss_inr": "300000.00", "is_ev": True}, expected={})
+    assert cohort_labels(case) == {"language": "hi-IN", "vehicle_energy": "ev", "severity": "high", "claim_type": "own_damage", "scenario": "ev"}
+
+
+def test_a_cohort_that_trails_the_others_blocks_the_release() -> None:
+    from evals.safety import cohorts
+
+    real, _ = _collected()
+    broken = copy.deepcopy(real)
+    for agent_eval in broken.values():  # fail every EV case: an EV cohort served badly while the average still looks fine
+        for r in agent_eval.cases:
+            if r.category == "ev_claim":
+                r.passed = False
+    result = cohorts.run(broken)
+    assert any(not i.passed and i.gap is None for i in result.items), [i.name for i in result.items]

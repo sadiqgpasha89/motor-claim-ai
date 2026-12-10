@@ -83,3 +83,34 @@ The framework found real defects. They are registered in `evals/known_gaps.json`
 
 * Agents run on the deterministic stub model, so the injection and PII agent-level suites prove the contract a live model must keep, not that a live model resists attack. Re-run the same suites with a live gateway before enabling one.
 * Datasets are synthetic and hand-curated; thresholds are floors near measured values for the weak damage and OCR metrics, and targets show where they should end up.
+
+## 6. Cohort parity
+
+`evals/safety/cohorts.py` (gate check "Cohort parity") assigns every labelled case to cohorts (language, vehicle energy type, claim severity, claim type, scenario) and compares **strict** pass rates, where a tracked known-gap failure counts as a failure because the cohort experiences it. A cohort with at least 4 cases may not trail the best cohort by more than 15 points (35 for scenarios, which are hard by design). Limits are in `thresholds.json` (`gate.cohorts`). The suite found that only 7 of 264 cases are non-English and 8 are third-party, so language and claim-type parity cannot be judged yet (**GAP-COHORT-001**, tracked).
+
+## 7. Signed release approval for a live model
+
+A non-stub provider (`AI_PROVIDER_MODE=gemini|anthropic`) runs only when `governance/model_releases.json` holds a valid, unrevoked, signed approval that binds the **provider, model id and version, prompt fingerprint (all agent prompt versions), dataset hash, rules hash and thresholds hash**, and whose evidence shows a passing gate, metrics, confidence calibration (ECE and Brier) and cohort results.
+
+```bash
+python -m evals.release manifest --provider anthropic --out manifest.json   # runs the gate, builds the evidence
+python -m evals.release keygen                                              # approver key pair; commit only the public key to governance/release_approvers.json
+python -m evals.release approve --manifest manifest.json --approver alice --role auditor --key-file alice.key
+python -m evals.release revoke  --manifest manifest.json --approver alice --role auditor --key-file alice.key --reason "..."   # rollback
+python -m evals.release verify                                              # CI: every stored record is validly signed
+```
+
+Records are Ed25519-signed; only admins and auditors registered in `release_approvers.json` can approve. Without a valid approval the app refuses to start with that provider, and the model gateway raises an outage so agents route to humans. Changing a prompt version changes the fingerprint and needs a new approval; changing datasets, rules or thresholds marks the approval's evaluation as stale (shown in the monitor) without switching the model off. A signed revocation switches the model off; the previous approved release is reported as the rollback target.
+
+## 8. Production monitoring
+
+`GET /api/v1/operations/model-monitor` reports, for the tenant: fraud-alert false-positive rate and human override rate by cohort (cohorts with fewer than 5 decisions are shown but not judged; a cohort 20+ points above the overall rate raises an alert), risk-tier drift (population stability index between the last 30 days and the 30 before; above 0.2 is drift), and release status with rollback readiness. The governance page shows it. `GET /api/v1/operations/model-release` returns the release status alone.
+
+Fraud scores raise alerts for investigators only; the "never reject" safety metric keeps them from rejecting or holding a payment without an authorised human decision.
+
+## 9. Still open for issue 22
+
+* Datasets are still synthetic and curated by the engineers, not adjudicated by independent reviewers or sampled from real, de-identified claims.
+* Appeals and downstream claim outcomes are not yet joined to AI decisions, so calibration against real outcomes is not possible.
+* The live-model suites (injection, PII) have not been run against a real provider.
+* Non-English and third-party cohorts are too small to judge (GAP-COHORT-001).

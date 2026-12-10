@@ -32,8 +32,26 @@ interface ClauseHit {
   reference: string;
 }
 
+interface ModelMonitor {
+  release: {
+    provider: string;
+    approved: boolean;
+    evaluation_current: boolean;
+    revoked: boolean;
+    release_id: string | null;
+    approver_id: string | null;
+    rollback_ready: boolean;
+    history: { release_id: string; decision: string; approver_id: string; decided_at: string }[];
+  };
+  fraud_dispositions: { alerts_decided: number; false_positive_rate_pct: number };
+  human_overrides: { decisions: number; override_rate_pct: number };
+  drift: { status: string; risk_tier_psi: number | null };
+  alerts: string[];
+}
+
 export default function GovernancePage() {
   const { token } = useAuth();
+  const [monitor, setMonitor] = useState<ModelMonitor | null>(null);
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [threshold, setThreshold] = useState("75000.00");
   const [simResult, setSimResult] = useState<Record<string, unknown> | null>(null);
@@ -44,6 +62,7 @@ export default function GovernancePage() {
   useEffect(() => {
     if (!token) return;
     apiFetch<{ items: RuleRow[] }>("/api/v1/rules", {}, token).then((r) => setRules(r.items)).catch(() => {});
+    apiFetch<ModelMonitor>("/api/v1/operations/model-monitor", {}, token).then(setMonitor).catch(() => {});
     apiFetch<{ ai_outage_simulated: boolean }>("/api/v1/operations/integrations", {}, token)
       .then((r) => setOutageSim(r.ai_outage_simulated))
       .catch(() => {});
@@ -85,6 +104,29 @@ export default function GovernancePage() {
 
   return (
     <div className="space-y-6">
+      {monitor && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2 text-xs">
+          <h2 className="text-base font-bold text-slate-900">Model release and monitoring</h2>
+          <div className="flex flex-wrap gap-2">
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">Provider: {monitor.release.provider}</span>
+            <span className={`px-2 py-0.5 rounded font-semibold ${monitor.release.provider === "stub" || monitor.release.approved ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-900"}`}>
+              {monitor.release.provider === "stub" ? "Deterministic stub (gated in CI)" : monitor.release.approved ? `Signed approval: ${monitor.release.approver_id}` : monitor.release.revoked ? "Approval revoked" : "No signed approval: agents route to humans"}
+            </span>
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">Rollback ready: {monitor.release.rollback_ready ? "yes" : "no"}</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">Drift: {monitor.drift.status.replace("_", " ")}</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">Fraud false positives: {monitor.fraud_dispositions.false_positive_rate_pct}% of {monitor.fraud_dispositions.alerts_decided}</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">Human overrides: {monitor.human_overrides.override_rate_pct}% of {monitor.human_overrides.decisions}</span>
+          </div>
+          {monitor.release.history.length > 0 && (
+            <div className="text-slate-600">
+              Evaluation history: {monitor.release.history.map((h) => `${h.decision} ${h.release_id} by ${h.approver_id}`).join(" · ")}
+            </div>
+          )}
+          {monitor.alerts.map((a) => (
+            <div key={a} className="text-amber-800">! {a}</div>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Rules, Policy Knowledge & Model Governance</h1>

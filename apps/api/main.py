@@ -57,6 +57,9 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     assert_production_secrets(settings)
+    from services.evaluation.release import assert_model_release_approved
+
+    assert_model_release_approved(settings)  # a live model needs a signed release approval, in every environment
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
