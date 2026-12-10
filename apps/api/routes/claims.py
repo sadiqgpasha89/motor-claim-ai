@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -85,6 +86,7 @@ from services.claims.models import (
     EstimateLine,
     Evidence,
     ExtractedFact,
+    ExtractedFactChange,
     FraudAlert,
     Grievance,
     OrchestrationEventLog,
@@ -1162,7 +1164,7 @@ async def upload_evidence(
         doc_type=extraction["doc_type"],
         doc_status="inconsistent"
         if any(f["validation_status"] == "mismatch" for f in extraction["facts"])
-        else "extracted_unverified",
+        else ("needs_manual_review" if extraction["review"]["required"] else "extracted_unverified"),
         filename=meta["filename"],
         mime_type=meta["mime_type"],
         size_bytes=meta["size_bytes"],
@@ -1174,6 +1176,12 @@ async def upload_evidence(
         prompt_injection_flagged=extraction["prompt_injection_flagged"],
         ocr_version=extraction["ocr_version"],
         ocr_text=extraction["sanitized_text"],
+        ocr_engine=extraction["ocr_engine"],
+        ocr_engine_version=extraction["ocr_engine_version"],
+        ocr_text_sha256=extraction["ocr_text_sha256"],
+        page_count=extraction["page_count"],
+        ocr_pages=extraction["pages"] or None,
+        extraction_review=extraction["review"],
         image_angle=extraction["image_quality"]["angle"] if extraction["image_quality"] else None,
         image_quality_status=extraction["image_quality"]["quality_status"] if extraction["image_quality"] else None,
     )
@@ -1192,6 +1200,10 @@ async def upload_evidence(
             page_number=f["page_number"],
             bbox=f["bbox"],
             validation_status=f["validation_status"],
+            value_state=f.get("value_state", "ocr_extracted"),
+            source=f.get("source"),
+            needs_review=bool(f.get("needs_review")),
+            review_reason=f.get("review_reason"),
         )
         db.add(ef)
         created_facts.append(f)
@@ -1240,6 +1252,8 @@ async def upload_evidence(
                     "page_number": f.page_number,
                     "bbox": f.bbox,
                     "validation_status": f.validation_status,
+                    "value_state": f.value_state,
+                    "needs_review": f.needs_review,
                 }
                 for f in all_facts
             ],
@@ -1322,10 +1336,77 @@ def list_evidence(
                 "sha256": ev.sha256,
                 "prompt_injection_flagged": ev.prompt_injection_flagged,
                 "image_quality_status": ev.image_quality_status,
+                "page_count": ev.page_count,
+                "ocr_engine": ev.ocr_engine,
+                "ocr_engine_version": ev.ocr_engine_version,
+                "review": ev.extraction_review,
             }
             for ev in items
         ]
     }
+
+
+def _fact_json(f: ExtractedFact, history: list[ExtractedFactChange]) -> dict[str, Any]:
+    return {
+        "id": f.id, "field_name": f.field_name, "extracted_value": f.extracted_value, "verified_value": f.verified_value,
+        "effective_value": f.verified_value or f.extracted_value, "confidence": float(f.confidence), "page_number": f.page_number, "bbox": f.bbox,
+        "validation_status": f.validation_status, "value_state": f.value_state, "source": f.source, "needs_review": f.needs_review,
+        "review_reason": f.review_reason, "verified_by": f.verified_by,
+        "history": [
+            {"id": h.id, "action": h.action, "previous_value": h.previous_value, "new_value": h.new_value, "previous_state": h.previous_state,
+             "new_state": h.new_state, "reason": h.reason, "actor_id": h.actor_id, "actor_role": h.actor_role, "at": h.created_at.isoformat(),
+             "evidence_sha256": h.evidence_sha256, "ocr_engine": h.ocr_engine, "ocr_engine_version": h.ocr_engine_version}
+            for h in history if h.fact_id == f.id
+        ],
+    }
+
+
+@router.get("/claims/{claim_id}/evidence/{evidence_id}/facts")
+def list_evidence_facts(
+    claim_id: str,
+    evidence_id: str,
+    user: UserContext = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Facts read from one document with page, box, state and the full correction history. Pages carry the size the boxes are measured in."""
+    claim = _get_claim_for_user(db, claim_id, user)
+    ev = db.query(Evidence).filter(Evidence.id == evidence_id, Evidence.claim_id == claim.id).first()
+    if not ev:
+        raise DomainError(ErrorCode.NOT_FOUND, "Evidence not found", status_code=404)
+    facts = db.query(ExtractedFact).filter(ExtractedFact.evidence_id == ev.id, ExtractedFact.claim_id == claim.id).all()
+    history = db.query(ExtractedFactChange).filter(ExtractedFactChange.evidence_id == ev.id).order_by(ExtractedFactChange.created_at).all()
+    return {
+        "evidence": {"id": ev.id, "filename": ev.filename, "doc_type": ev.doc_type, "sha256": ev.sha256, "page_count": ev.page_count,
+                     "ocr_engine": ev.ocr_engine, "ocr_engine_version": ev.ocr_engine_version, "ocr_text_sha256": ev.ocr_text_sha256,
+                     "pages": ev.ocr_pages or [], "review": ev.extraction_review},
+        "facts": [_fact_json(f, history) for f in facts],
+    }
+
+
+@router.get("/claims/{claim_id}/evidence/{evidence_id}/pages/{page_number}")
+def evidence_page_image(
+    claim_id: str,
+    evidence_id: str,
+    page_number: int,
+    user: UserContext = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The upright page image that the stored boxes refer to. The original file is re-read and its hash checked first."""
+    from fastapi.responses import Response
+
+    claim = _get_claim_for_user(db, claim_id, user)
+    ev = db.query(Evidence).filter(Evidence.id == evidence_id, Evidence.claim_id == claim.id).first()
+    if not ev or not ev.ocr_pages:
+        raise DomainError(ErrorCode.NOT_FOUND, "No page images for this evidence", status_code=404)
+    meta = next((p for p in ev.ocr_pages if p["number"] == page_number), None)
+    if not meta:
+        raise DomainError(ErrorCode.NOT_FOUND, "Page not found", status_code=404)
+    data = Path(ev.storage_path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != ev.sha256:
+        raise DomainError(ErrorCode.STATE_CONFLICT, "Stored file no longer matches its recorded hash", status_code=409)
+    from services.document_ai.ocr import render_page
+
+    return Response(render_page(data, ev.mime_type, meta), media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
 
 @router.patch("/claims/{claim_id}/evidence/{evidence_id}/facts/{fact_id}")
@@ -1350,14 +1431,46 @@ def correct_extracted_fact(
     if not fact:
         raise DomainError(ErrorCode.NOT_FOUND, "Extracted fact not found", status_code=404)
 
-    before = {"extracted_value": fact.extracted_value, "validation_status": fact.validation_status}
-    fact.verified_value = body.verified_value
-    fact.validation_status = body.validation_status
-    fact.verified_by = user.user_id
-
     ev = db.query(Evidence).filter(Evidence.id == evidence_id).first()
+    before = {"extracted_value": fact.extracted_value, "verified_value": fact.verified_value, "validation_status": fact.validation_status, "value_state": fact.value_state}
+    prev_value = fact.verified_value or fact.extracted_value
+    prev_state = fact.value_state
+    action = (body.action or "correct").lower()
+    if action not in {"correct", "verify"}:
+        raise DomainError(ErrorCode.VALIDATION_ERROR, "action must be 'correct' or 'verify'", status_code=400)
+    if action == "verify":
+        # "verified" means a second person checked the value against the original document. The extractor and the last corrector cannot do it.
+        last = (
+            db.query(ExtractedFactChange).filter(ExtractedFactChange.fact_id == fact.id, ExtractedFactChange.action == "correct")
+            .order_by(ExtractedFactChange.created_at.desc()).first()
+        )
+        if last and last.actor_id == user.user_id:
+            raise DomainError(ErrorCode.NOT_AUTHORISED, "A value must be verified by someone other than the person who corrected it", status_code=403)
+        if not body.reason.strip():
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "Say what the value was checked against", status_code=400)
+        if body.verified_value.strip() != prev_value:
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "Verification confirms the current value. Use action 'correct' to change it", status_code=400)
+        fact.verified_value = prev_value
+        fact.value_state = fact.validation_status = "verified"
+    else:
+        if body.verified_value.strip() == prev_value:
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "The corrected value is the same as the current value", status_code=400)
+        fact.verified_value = body.verified_value.strip()
+        fact.value_state = fact.validation_status = "user_corrected"
+    fact.verified_by = user.user_id
+    fact.needs_review = False
+    db.add(ExtractedFactChange(
+        tenant_id=claim.tenant_id, claim_id=claim.id, evidence_id=evidence_id, fact_id=fact.id, field_name=fact.field_name, action=action,
+        previous_value=prev_value, new_value=fact.verified_value, previous_state=prev_state, new_state=fact.value_state, reason=body.reason.strip()[:300],
+        actor_id=user.user_id, actor_role=user.role.value, evidence_sha256=ev.sha256 if ev else "", ocr_engine=ev.ocr_engine if ev else None,
+        ocr_engine_version=ev.ocr_engine_version if ev else None,
+    ))
     if ev:
-        ev.doc_status = "verified"
+        db.flush()
+        doc_level = [r for r in (ev.extraction_review or {}).get("reasons", []) if r.split(":")[0] in
+                     {"page_unreadable", "ocr_unavailable", "unreadable_file", "missing_critical_field", "line_total_mismatch"}]
+        open_facts = db.query(ExtractedFact).filter(ExtractedFact.evidence_id == ev.id, ExtractedFact.needs_review.is_(True)).count()
+        ev.doc_status = "verified" if not open_facts and not doc_level else "partially_reviewed"
 
     db.flush()
     evaluate_and_persist_risk(
@@ -1380,13 +1493,14 @@ def correct_extracted_fact(
         object_type="extracted_fact",
         object_id=fact.id,
         before_state=before,
-        after_state={"verified_value": fact.verified_value, "validation_status": fact.validation_status},
+        after_state={"verified_value": fact.verified_value, "validation_status": fact.validation_status, "value_state": fact.value_state},
     )
     db.commit()
     return {
         "id": fact.id,
         "verified_value": fact.verified_value,
         "validation_status": fact.validation_status,
+        "value_state": fact.value_state,
         "risk_tier": claim.risk_tier,
         "operational_path": claim.operational_path,
     }

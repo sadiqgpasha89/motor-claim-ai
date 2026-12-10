@@ -28,7 +28,7 @@ from services.claims.models import (
     Vehicle,
 )
 from services.claims.state_machine import ClaimStatus, to_canonical_state, validate_transition
-from services.rules_engine.loader import get_active_rule, load_rule_files
+from services.rules_engine.loader import load_rule_files
 
 _SUSPECTED_FRAUD_CODES = {
     "FRD-IMG-HASH-REUSE",

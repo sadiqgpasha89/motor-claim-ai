@@ -4,9 +4,9 @@ import jwt
 import pytest
 
 from packages.config import Settings, get_settings
+from packages.contracts.errors import DomainError
 from packages.security.auth import Role, UserContext, create_access_token, decode_access_token
 from packages.security.secrets import assert_production_secrets
-from packages.contracts.errors import DomainError
 
 STRONG = "x" * 48
 

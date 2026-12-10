@@ -14,7 +14,7 @@ import uuid
 from collections import deque
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -23,8 +23,16 @@ from packages.observability.telemetry import metrics, span
 from packages.security.sanitizer import mask_text_pii
 from services.agent_runtime import providers as prov
 from services.agent_runtime.providers import (  # noqa: F401  (re-exported: other modules import these from here)
-    MalformedOutput, ModelOutageError, ProviderConfigError, ProviderRateLimited, ProviderRejected, ProviderRequest, ProviderTimeout,
-    ProviderUnavailable, SchemaViolation, UnsafeOutput,
+    MalformedOutput,
+    ModelOutageError,
+    ProviderConfigError,
+    ProviderRateLimited,
+    ProviderRejected,
+    ProviderRequest,
+    ProviderTimeout,
+    ProviderUnavailable,
+    SchemaViolation,
+    UnsafeOutput,
 )
 from services.integrations.resilience import CircuitBreaker, CircuitOpenError, RetryPolicy
 
@@ -131,7 +139,7 @@ def _spend(tokens: int, cost: Decimal) -> None:
 def _budget_left(settings: Settings) -> bool:
     with _lock:
         _roll_budget()
-        return _budget["tokens"] < settings.ai_daily_token_budget and _budget["cost_inr"] < Decimal(str(settings.ai_daily_cost_budget_inr))
+        return bool(_budget["tokens"] < settings.ai_daily_token_budget and _budget["cost_inr"] < Decimal(str(settings.ai_daily_cost_budget_inr)))
 
 
 def _record(rec: dict[str, Any]) -> None:
@@ -204,7 +212,7 @@ class ModelGateway:
     @classmethod
     def generate_structured_summary(cls, *, task: str, facts: dict[str, Any]) -> str:
         """Advisory text for a human reviewer. Callers must not derive money, state, approval or payment from it."""
-        return cls.generate_advisory(task=task, facts=facts)["summary"]
+        return str(cls.generate_advisory(task=task, facts=facts)["summary"])
 
     @classmethod
     def generate_advisory(cls, *, task: str, facts: dict[str, Any], _probe: bool = False) -> dict[str, Any]:
@@ -284,7 +292,7 @@ class ModelGateway:
             attempt += 1
             rec["attempts"] = attempt
             try:
-                return client.complete(req)
+                return cast(prov.ProviderResult, client.complete(req))
             except (ProviderTimeout, ProviderRateLimited, ProviderUnavailable) as exc:
                 delay = policy.delay(attempt)
                 if isinstance(exc, ProviderRateLimited) and exc.retry_after is not None:

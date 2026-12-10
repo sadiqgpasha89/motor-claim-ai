@@ -190,7 +190,7 @@ def publish_version(db: Session, user: UserContext, rv: RuleVersion, *, allow_re
         raise _err("Effective date is in the past: retroactive publication needs allow_retroactive and a rationale")
     for p in _predecessors(db, rv):
         p_start = _aware(p.effective_from)
-        if p_start >= start:
+        if p_start is not None and p_start >= start:
             raise _err(f"Overlaps {p.version}, which starts at or after this version's effective date; retire it first or choose a later date")
         p.effective_to = start
         p.status = "superseded"
@@ -272,7 +272,7 @@ def resolve_rule(
             if r.tenant_id not in (None, tenant_id) or r.product_scope not in ("*", product):
                 continue
             start, end = _aware(r.effective_from), _aware(r.effective_to) or FAR_FUTURE
-            if start <= as_of < end:
+            if start is not None and start <= as_of < end:
                 cands.append(r)
         if cands:
             best = sorted(cands, key=lambda r: (r.origin == "governed", r.tenant_id is not None, r.product_scope != "*", _aware(r.effective_from), r.version, r.id), reverse=True)[0]

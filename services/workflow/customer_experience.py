@@ -1293,7 +1293,6 @@ def update_customer_communication_preferences(
     consent_wording_version: str = "",
 ) -> dict[str, Any]:
     customer = db.query(Customer).filter(Customer.id == claim.customer_id).first() if claim.customer_id else None
-    now = datetime.now(timezone.utc)
 
     if preferred_language is not None:
         if preferred_language not in _LOCALIZED_STAGE_TITLES:

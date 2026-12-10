@@ -196,4 +196,4 @@ def release_hold(hold_id: str, body: HoldRelease, user: UserContext = Depends(re
         raise _nf("Legal hold")
     retention.release_hold(db, user, h, approval_ref=body.approval_ref)
     db.commit()
-    return {"id": h.id, "released_at": h.released_at.isoformat()}
+    return {"id": h.id, "released_at": h.released_at.isoformat() if h.released_at else None}

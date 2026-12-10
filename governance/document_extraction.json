@@ -1,0 +1,94 @@
+{
+  "version": "2026-12",
+  "description": "Field-level confidence thresholds and routing for document extraction. A critical field below its threshold, in conflict, or missing goes to a human. Thresholds were set on synthetic fixtures (tests/fixtures/documents). Re-tune them on real, labelled documents before relying on them.",
+  "default": {
+    "min_confidence": 0.8,
+    "critical": false
+  },
+  "fields": {
+    "policy_number": {
+      "min_confidence": 0.78,
+      "critical": true
+    },
+    "uin": {
+      "min_confidence": 0.75,
+      "critical": false
+    },
+    "insured_name": {
+      "min_confidence": 0.75,
+      "critical": false
+    },
+    "vehicle_registration": {
+      "min_confidence": 0.78,
+      "critical": true
+    },
+    "vin_chassis": {
+      "min_confidence": 0.8,
+      "critical": true
+    },
+    "engine_number": {
+      "min_confidence": 0.75,
+      "critical": false
+    },
+    "driving_licence_number": {
+      "min_confidence": 0.78,
+      "critical": true
+    },
+    "dl_valid_till": {
+      "min_confidence": 0.8,
+      "critical": true
+    },
+    "policy_start_date": {
+      "min_confidence": 0.8,
+      "critical": true
+    },
+    "policy_end_date": {
+      "min_confidence": 0.8,
+      "critical": true
+    },
+    "date_of_loss": {
+      "min_confidence": 0.8,
+      "critical": false
+    },
+    "estimate_total": {
+      "min_confidence": 0.85,
+      "critical": true
+    },
+    "invoice_total": {
+      "min_confidence": 0.85,
+      "critical": true
+    },
+    "invoice_number": {
+      "min_confidence": 0.8,
+      "critical": false
+    },
+    "line_item": {
+      "min_confidence": 0.75,
+      "critical": false
+    }
+  },
+  "critical_by_document": {
+    "policy_schedule": [
+      "policy_number",
+      "vehicle_registration"
+    ],
+    "registration_certificate": [
+      "vehicle_registration",
+      "vin_chassis"
+    ],
+    "driving_licence": [
+      "driving_licence_number"
+    ],
+    "repair_estimate": [
+      "estimate_total"
+    ],
+    "invoice": [
+      "invoice_total"
+    ]
+  },
+  "page": {
+    "min_mean_confidence": 0.6,
+    "min_sharpness": 120.0,
+    "min_words": 8
+  }
+}

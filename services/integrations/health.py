@@ -55,7 +55,7 @@ def window_stats(code: str, *, now: Optional[float] = None) -> dict[str, Any]:
     errors = sum(1 for r in rows if not r[1])
     return {
         "calls": len(rows), "errors": errors, "error_rate_pct": round(100.0 * errors / len(rows), 1) if rows else None,
-        "p50_ms": round(percentile(lat, 50), 2) if lat else None, "p95_ms": round(percentile(lat, 95), 2) if lat else None,
+        "p50_ms": round(percentile(lat, 50) or 0.0, 2) if lat else None, "p95_ms": round(percentile(lat, 95) or 0.0, 2) if lat else None,
     }
 
 

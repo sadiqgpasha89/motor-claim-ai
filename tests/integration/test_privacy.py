@@ -10,7 +10,7 @@ from apps.api.schemas import FNOLCreateRequest
 from packages.contracts.errors import DomainError
 from packages.security.auth import Role, UserContext
 from services.claims.db import SessionLocal
-from services.claims.models import Claim, Communication, ConsentEvent, Customer, LegalHold
+from services.claims.models import Claim, Communication, ConsentEvent, Customer
 from services.privacy import dsr, retention
 from services.privacy.consent import current_consent, record_consent
 from tests.conftest import auth_headers

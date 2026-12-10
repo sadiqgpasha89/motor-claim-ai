@@ -5,8 +5,6 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from packages.config import get_settings
-
 
 class IntegrationAdapterRegistry:
     """Replaceable enterprise integration adapters (clearly labelled DEMO / MOCK in local mode)."""

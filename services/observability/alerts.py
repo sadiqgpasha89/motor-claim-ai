@@ -12,10 +12,24 @@ from sqlalchemy.orm import Session
 
 from packages.observability.telemetry import metrics, percentile
 from packages.security.auth import Role
-from services.claims.models import AgentExecutionRecord, Claim, ClaimTask, DeadLetterRecord, FraudAlert, OutboxEvent, Payment, SLATimer
+from services.claims.models import (
+    AgentExecutionRecord,
+    Claim,
+    ClaimTask,
+    DeadLetterRecord,
+    FraudAlert,
+    OutboxEvent,
+    Payment,
+    SLATimer,
+)
 from services.events.bus import OPEN_STATUSES as OUTBOX_OPEN
 from services.integrations.health import health_report
-from services.observability.operations import OPEN_FRAUD_STATUSES, PAYMENT_RECON_FAILURE_STATUSES, STUCK_AFTER_HOURS, TERMINAL_STATUSES
+from services.observability.operations import (
+    OPEN_FRAUD_STATUSES,
+    PAYMENT_RECON_FAILURE_STATUSES,
+    STUCK_AFTER_HOURS,
+    TERMINAL_STATUSES,
+)
 
 RULES_PATH = Path(__file__).resolve().parents[2] / "governance" / "alert_rules.json"
 _OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}

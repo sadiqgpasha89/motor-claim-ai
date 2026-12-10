@@ -105,12 +105,17 @@ def build_user_prompt(task: str, facts: dict[str, Any]) -> str:
 
 
 # A test or a deployment can swap the transport (for example an httpx.MockTransport, or an egress proxy).
-_transport_factory: Callable[[], Optional[httpx.BaseTransport]] = lambda: None
+
+def _no_transport() -> Optional[httpx.BaseTransport]:
+    return None
+
+
+_transport_factory: Callable[[], Optional[httpx.BaseTransport]] = _no_transport
 
 
 def set_transport_factory(factory: Callable[[], Optional[httpx.BaseTransport]] | None) -> None:
     global _transport_factory
-    _transport_factory = factory or (lambda: None)
+    _transport_factory = factory or _no_transport
 
 
 def _http(req: ProviderRequest, method: str, url: str, headers: dict[str, str], body: dict[str, Any]) -> httpx.Response:
@@ -118,7 +123,7 @@ def _http(req: ProviderRequest, method: str, url: str, headers: dict[str, str], 
     try:
         with httpx.Client(transport=_transport_factory(), timeout=timeout, follow_redirects=False) as client:
             resp = client.request(method, url, headers=headers, json=body)
-    except httpx.TimeoutException as exc:
+    except httpx.TimeoutException:
         raise ProviderTimeout(f"provider call timed out after {req.timeout_seconds:g}s") from None
     except httpx.HTTPError as exc:
         raise ProviderUnavailable(f"provider connection failed ({type(exc).__name__})") from None

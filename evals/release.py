@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from evals import EVAL_FRAMEWORK_VERSION
-from evals.gate import collect, judge
 from evals.core import load_json, load_known_gaps
+from evals.gate import collect, judge
 from evals.safety.cohorts import cohort_table
 from services.evaluation import release as rel
 

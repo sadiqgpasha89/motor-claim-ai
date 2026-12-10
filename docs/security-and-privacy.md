@@ -7,3 +7,5 @@
 - **Prompt Injection & PII Masking:** Untrusted OCR/chat text passes through `sanitize_untrusted_text` and `mask_text_pii` before logging or agent execution.
 
 See [docs/privacy-lifecycle.md](privacy-lifecycle.md) for the consent ledger, data inventory, data-subject requests, retention schedules and legal holds.
+
+See also [document-intelligence.md](document-intelligence.md) for OCR, trust states and review routing.

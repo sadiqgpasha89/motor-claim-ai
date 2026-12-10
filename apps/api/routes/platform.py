@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from packages.config import get_settings
 from packages.contracts.errors import DomainError, ErrorCode
+from packages.observability.telemetry import metrics as telemetry_metrics
 from packages.security.auth import (
     Role,
     UserContext,
@@ -32,9 +33,7 @@ from services.claims.models import (
     ToolInvocation,
 )
 from services.claims.retention import purge_expired_evidence, set_legal_hold
-from packages.observability.telemetry import metrics as telemetry_metrics
 from services.evaluation.cost_latency import cost_latency_report
-from services.observability.alerts import SIU_VIEWERS, OPS_VIEWERS, evaluate_alerts
 from services.evaluation.model_monitor import model_monitor_report
 from services.evaluation.overrides import human_override_report
 from services.evaluation.release import release_status
@@ -43,6 +42,7 @@ from services.events.bus import consumers as registered_consumers
 from services.events.bus import dispatch_pending, replay_dead_delivery
 from services.integrations.gateway import ToolGateway
 from services.integrations.resilience import breaker_snapshots
+from services.observability.alerts import OPS_VIEWERS, SIU_VIEWERS, evaluate_alerts
 from services.rules_engine.security import security_controls
 from services.workflow.recovery import recover_stalled_workflows
 

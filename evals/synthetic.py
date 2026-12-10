@@ -39,7 +39,7 @@ def ocr_noise_cases(n: int = 40, seed: int = OCR_NOISE_SEED) -> list[Case]:
                     "vehicle_reg": plate,
                 },
                 expected={
-                    "fields": {"vehicle_registration": {"value": plate, "status": "verified"}},
+                    "fields": {"vehicle_registration": {"value": plate, "status": "cross_checked"}},
                     "injection": False,
                 },
                 statistical=True,
