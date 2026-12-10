@@ -16,7 +16,7 @@ from services.claims.models import AuditEvent
 
 
 def _tenant() -> str:
-    return f"t-{uuid.uuid4()}"
+    return f"t-{uuid.uuid4().hex[:30]}"
 
 
 def _seed(db, tenant, n=5):
@@ -27,8 +27,10 @@ def _seed(db, tenant, n=5):
 
 
 @contextmanager
-def privileged_db_access():
+def privileged_db_access(*sessions):
     """Simulates an actor with database-owner rights who removes the guards before tampering."""
+    for s in sessions:
+        s.rollback()  # end open read transactions: dropping triggers needs a lock that PostgreSQL will not grant otherwise
     with engine.begin() as conn:
         drop_audit_triggers(conn)
     try:
@@ -84,7 +86,7 @@ def test_privileged_edit_is_detected(db):
     t = _tenant()
     _seed(db, t, 4)
     victim = db.query(AuditEvent).filter_by(tenant_id=t, seq=2).one()
-    with privileged_db_access():
+    with privileged_db_access(db):
         db.execute(update(AuditEvent).where(AuditEvent.id == victim.id).values(outcome="rewritten"))
         db.commit()
     res = verify_audit_chain(db, t)
@@ -95,7 +97,7 @@ def test_privileged_delete_of_middle_event_is_detected(db):
     t = _tenant()
     _seed(db, t, 4)
     victim = db.query(AuditEvent).filter_by(tenant_id=t, seq=2).one()
-    with privileged_db_access():
+    with privileged_db_access(db):
         db.execute(delete(AuditEvent).where(AuditEvent.id == victim.id))
         db.commit()
     assert not verify_audit_chain(db, t)["ok"]
@@ -106,7 +108,7 @@ def test_privileged_reorder_is_detected(db):
     _seed(db, t, 4)
     e2, e3 = (db.query(AuditEvent).filter_by(tenant_id=t, seq=s).one() for s in (2, 3))
     t2, t3 = e2.created_at, e3.created_at
-    with privileged_db_access():
+    with privileged_db_access(db):
         db.execute(update(AuditEvent).where(AuditEvent.id == e2.id).values(created_at=t3))
         db.execute(update(AuditEvent).where(AuditEvent.id == e3.id).values(created_at=t2))
         db.commit()
@@ -131,7 +133,7 @@ def test_tail_truncation_is_caught_by_checkpoint(db):
     db.commit()
     assert verify_audit_chain(db, t)["ok"]
     tail = db.query(AuditEvent).filter_by(tenant_id=t, seq=4).one()
-    with privileged_db_access():
+    with privileged_db_access(db):
         db.execute(delete(AuditEvent).where(AuditEvent.id == tail.id))
         db.commit()
     # Without a checkpoint a deleted tail looks like a valid shorter chain; the signed checkpoint exposes it.
@@ -169,7 +171,7 @@ def test_cannot_checkpoint_a_broken_chain(db):
     t = _tenant()
     _seed(db, t, 3)
     victim = db.query(AuditEvent).filter_by(tenant_id=t, seq=2).one()
-    with privileged_db_access():
+    with privileged_db_access(db):
         db.execute(update(AuditEvent).where(AuditEvent.id == victim.id).values(outcome="x"))
         db.commit()
     with pytest.raises(ValueError):
@@ -201,7 +203,7 @@ def test_verifier_cli_exit_codes(db, tmp_path, capsys):
     _seed(db, t, 2)
     assert verify_cli(["--tenant", t]) == 0
     victim = db.query(AuditEvent).filter_by(tenant_id=t, seq=1).one()
-    with privileged_db_access():
+    with privileged_db_access(db):
         db.execute(text("UPDATE audit_events SET outcome='x' WHERE id=:i"), {"i": victim.id})
         db.commit()
     assert verify_cli(["--tenant", t]) == 1

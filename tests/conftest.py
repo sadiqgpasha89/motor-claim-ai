@@ -8,7 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 _TMP_DB = Path(tempfile.gettempdir()) / "motor_claim_ai_test.db"
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DB}"
+# CI runs the suite against PostgreSQL by setting TEST_DATABASE_URL; the default is a throwaway SQLite file.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_TMP_DB}"
 os.environ["EVIDENCE_STORAGE_DIR"] = str(Path(tempfile.gettempdir()) / "motor_claim_ai_test_ev")
 
 from apps.api.main import app  # noqa: E402

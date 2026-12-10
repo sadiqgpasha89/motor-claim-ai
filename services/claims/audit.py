@@ -28,12 +28,15 @@ def _hash_payload(data: Any) -> str:
 
 
 def _naive(dt: datetime) -> datetime:
+    """UTC wall-clock time without tzinfo. Converts first, so the value does not depend on the database session timezone."""
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc)
     return dt.replace(tzinfo=None)
 
 
 def compute_event_hash(event: AuditEvent) -> str:
     """Hash of the event fields plus the previous hash. A change to any field or any earlier event changes this value."""
-    created = event.created_at.replace(tzinfo=None).isoformat()
+    created = _naive(event.created_at).isoformat()
     parts = [
         event.prev_event_hash, event.tenant_id, event.claim_id or "", event.actor_id, event.actor_role, event.action,
         event.object_type, event.object_id, event.before_hash, event.after_hash, event.outcome,
@@ -113,7 +116,7 @@ def sign_checkpoint(tenant_id: str, seq: int, head_hash: str, created_at: str) -
 
 def checkpoint_document(cp: AuditCheckpoint) -> dict[str, Any]:
     """Portable form for export to immutable storage (object-lock/WORM bucket or a separate audit account)."""
-    return {"tenant_id": cp.tenant_id, "seq": cp.seq, "head_hash": cp.head_hash, "created_at": cp.created_at.replace(tzinfo=None).isoformat() if cp.created_at.tzinfo is None else cp.created_at.astimezone(timezone.utc).replace(tzinfo=None).isoformat(), "signature": cp.signature}
+    return {"tenant_id": cp.tenant_id, "seq": cp.seq, "head_hash": cp.head_hash, "created_at": _naive(cp.created_at).isoformat(), "signature": cp.signature}
 
 
 def create_audit_checkpoint(db: Session, tenant_id: str) -> dict[str, Any]:
@@ -132,7 +135,7 @@ def create_audit_checkpoint(db: Session, tenant_id: str) -> dict[str, Any]:
     created = datetime.now(timezone.utc)
     cp = AuditCheckpoint(
         tenant_id=tenant_id, seq=head.seq, head_hash=head.event_hash, created_at=created,
-        signature=sign_checkpoint(tenant_id, head.seq, head.event_hash, created.replace(tzinfo=None).isoformat()),
+        signature=sign_checkpoint(tenant_id, head.seq, head.event_hash, _naive(created).isoformat()),
     )
     db.add(cp)
     db.flush()

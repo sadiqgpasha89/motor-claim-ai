@@ -22,7 +22,13 @@ from services.rules_engine.security import security_controls
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()
+    if get_settings().is_production:
+        # Production never creates, alters or seeds schema at startup. Migrations are a separate, gated deployment step.
+        from services.claims.db import assert_schema_current
+
+        assert_schema_current()
+    else:
+        init_db()
     if get_settings().demo_auth_active:
         from scripts.seed_demo import ensure_seeded
 
@@ -89,6 +95,19 @@ def create_app() -> FastAPI:
             "ai_provider_mode": settings.ai_provider_mode,
             "integration_mode": settings.integration_mode,
         }
+
+    @app.get("/ready")
+    def ready():
+        """Readiness: 503 until the database schema matches the deployed code."""
+        from fastapi.responses import JSONResponse
+
+        from services.claims.db import schema_status
+
+        try:
+            status = schema_status()
+        except Exception as exc:  # noqa: BLE001 - any failure to reach the database means not ready
+            return JSONResponse({"ready": False, "error": f"{type(exc).__name__}"}, status_code=503)
+        return JSONResponse({"ready": status["ok"], **status}, status_code=200 if status["ok"] else 503)
 
     @app.post("/api/v1/auth/login", dependencies=[Depends(require_demo_auth)])
     def login(body: LoginRequest, db: Session = Depends(get_db)):

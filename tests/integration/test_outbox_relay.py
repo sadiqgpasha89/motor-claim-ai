@@ -38,7 +38,7 @@ def db():
 @pytest.fixture()
 def tenant(db):
     """An isolated tenant so these tests do not touch other tests' events."""
-    return f"tenant-{uuid.uuid4()}"
+    return f"t-{uuid.uuid4().hex[:30]}"
 
 
 @pytest.fixture()
@@ -234,7 +234,7 @@ def _any_claim_id(db) -> str:
 
 
 def test_sla_breach_is_detected_and_escalated_without_calling_the_endpoint(db, custom_consumer):
-    tenant = f"tenant-{uuid.uuid4()}"
+    tenant = f"t-{uuid.uuid4().hex[:30]}"
     cid = _any_claim_id(db)
     timer = _timer(db, tenant, cid, due_in_hours=-3)
     custom_consumer("escalations", "SLABreached", lambda _db, e: None)
@@ -252,7 +252,7 @@ def test_sla_breach_is_detected_and_escalated_without_calling_the_endpoint(db, c
 
 def test_sla_sweep_is_tenant_isolated(db):
     cid = _any_claim_id(db)
-    ta, tb = f"tenant-{uuid.uuid4()}", f"tenant-{uuid.uuid4()}"
+    ta, tb = f"t-{uuid.uuid4().hex[:30]}", f"t-{uuid.uuid4().hex[:30]}"
     _timer(db, ta, cid, due_in_hours=-2, stage="a")
     other = _timer(db, tb, cid, due_in_hours=-2, stage="b")
     res = sweep_sla_breaches(db, tenant_id=ta)
@@ -262,7 +262,7 @@ def test_sla_sweep_is_tenant_isolated(db):
 
 
 def test_sla_pause_stops_the_clock_and_resume_extends_the_deadline(db):
-    tenant = f"tenant-{uuid.uuid4()}"
+    tenant = f"t-{uuid.uuid4().hex[:30]}"
     claim = db.query(Claim).first()
     t = _timer(db, tenant, claim.id, due_in_hours=1, stage="paused-stage")
     # Pause an hour ago, due_at now in the past: a paused timer must not breach.
@@ -281,7 +281,7 @@ def test_sla_pause_stops_the_clock_and_resume_extends_the_deadline(db):
 
 
 def test_timezone_aware_deadlines(db):
-    tenant = f"tenant-{uuid.uuid4()}"
+    tenant = f"t-{uuid.uuid4().hex[:30]}"
     cid = _any_claim_id(db)
     ist = timezone(timedelta(hours=5, minutes=30))
     soon = datetime.now(ist) + timedelta(hours=1)

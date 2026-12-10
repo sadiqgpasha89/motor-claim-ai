@@ -78,3 +78,34 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+class SchemaNotReadyError(RuntimeError):
+    pass
+
+
+def schema_status(eng=None) -> dict:
+    """Compare the database's Alembic revision with the code's head revision."""
+    from pathlib import Path
+
+    from alembic.config import Config
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    root = Path(__file__).resolve().parents[2]
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    heads = set(ScriptDirectory.from_config(cfg).get_heads())
+    with (eng or engine).connect() as conn:
+        current = MigrationContext.configure(conn).get_current_heads()
+    return {"current": sorted(current), "expected": sorted(heads), "ok": set(current) == heads}
+
+
+def assert_schema_current(eng=None) -> None:
+    """Production startup check: never create or alter schema; refuse to serve if migrations have not been applied."""
+    status = schema_status(eng)
+    if not status["ok"]:
+        raise SchemaNotReadyError(
+            f"Database schema revision {status['current'] or 'none'} does not match the application's {status['expected']}. "
+            "Run `alembic upgrade head` as a separate deployment step before starting the API."
+        )
