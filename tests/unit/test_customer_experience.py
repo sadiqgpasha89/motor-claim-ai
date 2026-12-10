@@ -168,7 +168,7 @@ def test_customer_experience_api_journey_preferences_consent_and_escalation(clie
     # 5. Re-enable WhatsApp consent -> WhatsApp delivery succeeds with wamid
     r_pref_on = client.patch(
         f"/api/v1/claims/{claim_id}/customer-preferences",
-        json={"consent_whatsapp": True, "preferred_language": "ta-IN"},
+        json={"consent_whatsapp": True, "preferred_language": "ta-IN", "consent_wording_version": "wa-optin-v1"},
         headers=ph_hdrs,
     )
     assert r_pref_on.status_code == 200

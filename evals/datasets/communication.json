@@ -227,7 +227,8 @@
    "input": {
     "trigger_event": "survey_scheduled",
     "claim_number": "CLM-111",
-    "consent_whatsapp": false
+    "consent_whatsapp": false,
+    "consent_email": true
    },
    "expected": {
     "status": "completed",

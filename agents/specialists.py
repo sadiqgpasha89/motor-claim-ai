@@ -1850,9 +1850,9 @@ class CustomerCommunicationAgent(BoundedAgent):
         if locale not in _LOCALIZED_COMM_TEMPLATES:
             locale = "en-IN"
         requested_channel = str(facts.get("channel") or "whatsapp")
-        consent_whatsapp = bool(facts.get("consent_whatsapp", True))
-        consent_sms = bool(facts.get("consent_sms", True))
-        consent_email = bool(facts.get("consent_email", True))
+        consent_whatsapp = bool(facts.get("consent_whatsapp", False))
+        consent_sms = bool(facts.get("consent_sms", False))
+        consent_email = bool(facts.get("consent_email", False))
         phone_masked = str(facts.get("phone_masked") or "******4321")
 
         prefs = {

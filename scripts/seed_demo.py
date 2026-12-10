@@ -337,6 +337,14 @@ def seed_all(db: Session) -> None:
     db.add_all([cust1, cust2, cust_other, cust_ft, cust_od])
     db.flush()  # PostgreSQL enforces foreign keys: parents must exist before children
 
+    # Synthetic demo customers carry explicit, labelled opt-in records. Real customers start with no consent at all.
+    from services.privacy.consent import CHANNELS, record_consent
+
+    for cust in (cust1, cust2, cust_other, cust_ft, cust_od):
+        for ch in CHANNELS:
+            record_consent(db, tenant_id=cust.tenant_id, action="granted", channel=ch, actor_id="system:demo_seed", source="demo_seed",
+                           wording_version="demo-synthetic-v1", customer_id=cust.id, evidence_ref="synthetic demo data")
+
     users = [
         User(id="usr-policyholder", tenant_id=t1.id, email="policyholder@demo.in", name="Aarav Deshmukh (Customer)", role="policyholder", partner_id=cust1.id),
         User(id="usr-fnol", tenant_id=t1.id, email="fnol@demo.in", name="Neha Kapoor (FNOL Exec)", role="fnol_executive"),

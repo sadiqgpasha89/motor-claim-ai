@@ -63,12 +63,14 @@ class Customer(Base):
     email_masked: Mapped[str] = mapped_column(String(120))
     preferred_language: Mapped[str] = mapped_column(String(16), default="en-IN")
     preferred_channel: Mapped[str] = mapped_column(String(24), default="whatsapp")
-    consent_whatsapp: Mapped[bool] = mapped_column(Boolean, default=True)
-    consent_sms: Mapped[bool] = mapped_column(Boolean, default=True)
-    consent_email: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Cached projection of the consent ledger (ConsentEvent). Defaults to "no consent"; never edit directly, use services.privacy.consent.
+    consent_whatsapp: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_sms: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_email: Mapped[bool] = mapped_column(Boolean, default=False)
     proactive_updates_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     whatsapp_consent_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     is_synthetic_demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    erased_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Vehicle(Base):
@@ -187,7 +189,7 @@ class Claim(Base):
     risk_history: Mapped[list] = mapped_column(JSON, default=list)
     preferred_language: Mapped[str] = mapped_column(String(16), default="en-IN")
     preferred_channel: Mapped[str] = mapped_column(String(24), default="whatsapp")
-    whatsapp_consent: Mapped[bool] = mapped_column(Boolean, default=True)
+    whatsapp_consent: Mapped[bool] = mapped_column(Boolean, default=False)
 
     assigned_handler_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     assigned_surveyor_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
@@ -606,6 +608,9 @@ class Communication(Base):
     approved_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     delivery_status: Mapped[str] = mapped_column(String(32), default="sent_mock")
     consent_verified: Mapped[bool] = mapped_column(Boolean, default=True)
+    lawful_basis: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    consent_event_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    redacted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     whatsapp_message_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     context_summary: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -960,3 +965,74 @@ class ToolInvocation(Base):
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class ConsentEvent(Base):
+    """Append-only record of a customer granting or withdrawing consent for one channel and purpose."""
+
+    __tablename__ = "consent_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    subject_type: Mapped[str] = mapped_column(String(16))  # customer | claim (when no customer record exists)
+    subject_id: Mapped[str] = mapped_column(String(36), index=True)
+    channel: Mapped[str] = mapped_column(String(16))  # whatsapp | sms | email | * (all channels, withdrawal only)
+    purpose: Mapped[str] = mapped_column(String(32), default="claim_updates")
+    action: Mapped[str] = mapped_column(String(12))  # granted | withdrawn
+    wording_version: Mapped[str] = mapped_column(String(48), default="")
+    source: Mapped[str] = mapped_column(String(48))
+    actor_id: Mapped[str] = mapped_column(String(64))
+    evidence_ref: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class DataSubjectRequest(Base):
+    __tablename__ = "data_subject_requests"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    customer_id: Mapped[str] = mapped_column(String(36), index=True)
+    request_type: Mapped[str] = mapped_column(String(16))  # access | correction | erasure | grievance
+    status: Mapped[str] = mapped_column(String(24), default="received")  # received | in_review | fulfilled | partially_fulfilled | rejected
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    outcome: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    rationale: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[str] = mapped_column(String(64))
+    handled_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RetentionSchedule(Base):
+    """Effective-dated retention rule per data category and jurisdiction; only approved schedules are ever applied."""
+
+    __tablename__ = "retention_schedules"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    data_category: Mapped[str] = mapped_column(String(32), index=True)  # claim_record | communications | customer_profile
+    jurisdiction: Mapped[str] = mapped_column(String(8), default="IN")
+    retention_days: Mapped[int] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(16), default="anonymise")  # anonymise | redact
+    legal_basis: Mapped[str] = mapped_column(String(300))
+    effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | approved | retired
+    maker_id: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class LegalHold(Base):
+    __tablename__ = "legal_holds"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    scope_type: Mapped[str] = mapped_column(String(16))  # customer | claim
+    scope_id: Mapped[str] = mapped_column(String(36), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    placed_by: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[str] = mapped_column(String(64))
+    placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    released_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    released_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+from services.privacy import guard as _privacy_guard  # noqa: E402,F401  (installs the send-time consent guard)
