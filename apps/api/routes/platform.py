@@ -261,6 +261,31 @@ def model_release(user: UserContext = Depends(require_roles(*OPS_READ_ROLES))) -
     return release_status(get_settings().ai_provider_mode)
 
 
+@router.get("/operations/model-gateway")
+def model_gateway_status(user: UserContext = Depends(require_roles(*OPS_READ_ROLES))) -> dict[str, Any]:
+    """Provider, active model, breaker, budget and last call. No network call."""
+    from services.agent_runtime.gateway import ModelGateway
+
+    return ModelGateway.status()
+
+
+@router.get("/operations/model-invocations")
+def model_invocations(limit: int = 50, user: UserContext = Depends(require_roles(*OPS_READ_ROLES))) -> dict[str, Any]:
+    """Per-call records of this API process: provider, model, prompt version, latency, tokens, outcome. No prompts or claim data."""
+    from services.agent_runtime.gateway import recent_invocations
+
+    rows = recent_invocations(max(1, min(limit, 500)))
+    return {"scope": "this API process", "count": len(rows), "invocations": rows}
+
+
+@router.post("/operations/model-gateway/probe")
+def model_gateway_probe(user: UserContext = Depends(require_roles(Role.ADMIN))) -> dict[str, Any]:
+    """One tiny real provider call (spends a few tokens)."""
+    from services.agent_runtime.gateway import ModelGateway
+
+    return ModelGateway.live_probe()
+
+
 @router.get("/operations/cost-latency")
 def cost_latency(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
     return cost_latency_report(db, user.tenant_id)

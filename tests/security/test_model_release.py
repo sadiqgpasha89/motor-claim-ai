@@ -43,6 +43,7 @@ def test_stub_needs_no_approval_but_a_live_model_does(monkeypatch):
     status = rel.release_status("anthropic", records=[], approvers={})
     assert not status["approved"] and status["rollback_ready"] is False
     monkeypatch.setenv("AI_PROVIDER_MODE", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
     get_settings.cache_clear()
     try:
         with pytest.raises(rel.ModelNotApprovedError):

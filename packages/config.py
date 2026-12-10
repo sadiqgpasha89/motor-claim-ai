@@ -36,6 +36,21 @@ class Settings(BaseSettings):
     ai_simulate_outage: bool = False
     gemini_api_key: str = ""
     anthropic_api_key: str = ""
+    # Provider clients. Secrets come from the environment or a secret manager only and are never logged.
+    anthropic_model: str = "claude-sonnet-4"
+    anthropic_model_version: str = "2026-04"
+    anthropic_base_url: str = "https://api.anthropic.com"
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_model_version: str = "2026-04"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
+    ai_timeout_seconds: float = 20.0
+    ai_total_deadline_seconds: float = 45.0
+    ai_max_attempts: int = 3
+    ai_max_output_tokens: int = 600
+    ai_breaker_failure_threshold: int = 3
+    ai_breaker_reset_seconds: float = 30.0
+    ai_daily_token_budget: int = 2_000_000
+    ai_daily_cost_budget_inr: float = 1000.0
 
     integration_mode: str = "mock"  # mock | live
 
