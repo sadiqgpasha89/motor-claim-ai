@@ -228,7 +228,7 @@ def emit_outbox_event(
         correlation_id=get_correlation_id(),
         idempotency_key=key,
         payload=payload,
-        status="published_mock",
+        status="pending",
     )
     db.add(evt)
     return evt

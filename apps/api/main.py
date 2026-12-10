@@ -31,7 +31,21 @@ async def lifespan(_: FastAPI):
             ensure_seeded(db)
         finally:
             db.close()
-    yield
+    stop = None
+    task = None
+    if get_settings().background_jobs_enabled:
+        import asyncio
+
+        from services.events.relay import run_forever
+
+        stop = asyncio.Event()
+        task = asyncio.create_task(run_forever(SessionLocal, interval_seconds=get_settings().relay_interval_seconds, stop=stop))
+    try:
+        yield
+    finally:
+        if task is not None and stop is not None:
+            stop.set()
+            await task
 
 
 def create_app() -> FastAPI:

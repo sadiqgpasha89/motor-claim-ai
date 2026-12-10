@@ -112,6 +112,13 @@ def dispatch_events(user: UserContext = Depends(require_roles(*OPS_ROLES)), db: 
     return {"consumers": [c.name for c in registered_consumers()], **dispatch_pending(db, tenant_id=user.tenant_id)}
 
 
+@router.get("/operations/outbox/health")
+def outbox_health_endpoint(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
+    from services.events.relay import outbox_health
+
+    return outbox_health(db, tenant_id=user.tenant_id)
+
+
 @router.get("/operations/events/deliveries")
 def list_deliveries(status: str | None = None, user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
     q = db.query(EventDelivery).filter(EventDelivery.tenant_id == user.tenant_id)

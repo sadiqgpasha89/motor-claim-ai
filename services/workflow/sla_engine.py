@@ -133,6 +133,7 @@ def pause_active_sla_timers(db: Session, *, claim_id: str, reason: str) -> int:
     for t in timers:
         if not t.paused:
             t.paused = True
+            t.paused_at = datetime.now(timezone.utc)
             t.pause_reason = f"{reason} (paused_at={now_iso})"[:240]
             t.status = "paused"
             count += 1
@@ -146,8 +147,13 @@ def resume_paused_sla_timers(db: Session, *, claim_id: str) -> int:
         .all()
     )
     count = 0
+    now = datetime.now(timezone.utc)
     for t in timers:
+        if t.paused_at is not None:  # the clock did not run while paused: push the deadline out by the paused time
+            paused_at = t.paused_at if t.paused_at.tzinfo else t.paused_at.replace(tzinfo=timezone.utc)
+            t.due_at = (t.due_at if t.due_at.tzinfo else t.due_at.replace(tzinfo=timezone.utc)) + max(now - paused_at, timedelta(0))
         t.paused = False
+        t.paused_at = None
         t.pause_reason = None
         t.status = compute_timer_status(t.due_at, t.completed_at, False)
         count += 1

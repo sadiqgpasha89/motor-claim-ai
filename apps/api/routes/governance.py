@@ -244,9 +244,10 @@ def retry_outbox_event(
     evt = db.query(OutboxEvent).filter(OutboxEvent.id == event_id, OutboxEvent.tenant_id == user.tenant_id).first()
     if not evt:
         raise DomainError(ErrorCode.NOT_FOUND, "Outbox event not found", status_code=404)
+    from services.events.bus import requeue_outbox_event
+
     evt.retry_count += 1
-    evt.status = "published_mock"
-    evt.last_error = None
+    requeue_outbox_event(db, evt)
     db.commit()
     return {"id": evt.id, "status": evt.status, "retry_count": evt.retry_count}
 

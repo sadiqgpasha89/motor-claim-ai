@@ -35,6 +35,18 @@ services:
       redis:
         condition: service_started
 
+  relay:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.api
+    command: ["python", "-m", "services.events.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://motorclaim:motorclaim@postgres:5432/motorclaim
+      AI_PROVIDER_MODE: stub
+      INTEGRATION_MODE: mock
+    depends_on:
+      - api
+
   web:
     build:
       context: .

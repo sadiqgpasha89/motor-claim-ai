@@ -97,4 +97,4 @@ Implemented in `packages/security/`:
   - Simulated gateway timeouts store `status="timeout_reconcile_pending"` with a pending gateway reference. Finance operators reconcile via `POST /api/v1/claims/{claim_id}/payments/{payment_id}/reconcile` rather than blindly retrying a second transfer.
 - **Append-Only Audit Ledger & Transactional Outbox:**
   - `record_audit_event()` computes SHA-256 `before_hash` and `after_hash` payloads linked to `X-Correlation-ID`.
-  - `emit_outbox_event()` persists domain events atomically in the same DB transaction, supporting operator retry via `POST /api/v1/operations/outbox/{event_id}/retry`.
+  - `emit_outbox_event()` persists domain events atomically in the same DB transaction, with status `pending` until every consumer acknowledges, then `published`. A leased relay worker delivers with retry/backoff, delivery-attempt history and dead-letter replay; `POST /api/v1/operations/outbox/{event_id}/retry` remains an operator control.
