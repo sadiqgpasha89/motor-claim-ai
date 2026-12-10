@@ -118,16 +118,16 @@
             return s.statusKind === "slate";
           });
           if (hasRose) {
-            statusLabel = "Exception / Guard";
+            statusLabel = "Simulated: Exception / Guard";
             statusColor = "#be123c";
           } else if (hasAmber) {
-            statusLabel = "Human Gate";
+            statusLabel = "Simulated: Human Gate";
             statusColor = "#b45309";
           } else if (hasSlate) {
-            statusLabel = "Queued / Gated";
+            statusLabel = "Simulated: Queued / Gated";
             statusColor = "#64748b";
           } else {
-            statusLabel = "Autonomous OK";
+            statusLabel = "Simulated: Autonomous OK";
             statusColor = "#047857";
           }
         }
@@ -1122,7 +1122,7 @@
       '<span class="badge ' +
       (sc.routeToHumanAssessor ? "badge-amber" : "badge-green") +
       '">' +
-      (sc.routeToHumanAssessor ? "Routed to Human Assessor (" + escapeHtml(sc.recommendedRole) + ")" : "Autonomous Ready") +
+      (sc.routeToHumanAssessor ? "Routed to Human Assessor (" + escapeHtml(sc.recommendedRole) + ")" : "Autonomous Ready (simulated)") +
       "</span></div>" +
       '<div class="grid-2">' +
       '<div class="dmg-canvas-box">' +

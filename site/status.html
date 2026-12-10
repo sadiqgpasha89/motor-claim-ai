@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Implementation status — MotorClaim AI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="banner banner-sticky" id="demo-disclaimer" role="note" data-demo-disclaimer="static-synthetic">
+    <strong>Simulated / Synthetic demo.</strong> The public site does not call the backend or any AI provider. Defaults: <code>AI_PROVIDER_MODE=stub</code>, <code>INTEGRATION_MODE=mock</code>.
+    <span class="banner-links"><a href="index.html">&larr; Back to the explorer</a></span>
+  </div>
+  <main class="container">
+    <h1>Implementation status</h1>
+    <p class="lead">What each showcased operation is backed by today: source module, test evidence and maturity. Maturity labels follow the legend on the main page.</p>
+    <table>
+      <thead><tr><th>Operation</th><th>Source module</th><th>Test evidence</th><th>Maturity</th><th>Notes</th></tr></thead>
+      <tbody>
+      <tr><td>Claim intake / FNOL and state machine</td><td><code>services/claims/state_machine.py</code></td><td><code>tests/integration/test_e2e_claim_lifecycle.py</code></td><td><span class="mat mat-implemented">Implemented backend</span></td><td>Deterministic state machine over a local DB.</td></tr>
+      <tr><td>Document extraction (OCR / PDF)</td><td><code>services/document_ai/processor.py</code></td><td><code>tests/unit/test_risk_based_processing.py</code></td><td><span class="mat mat-simulated">Deterministic simulation</span></td><td>Stub adapter; no real OCR yet.</td></tr>
+      <tr><td>Vehicle damage assessment</td><td><code>services/damage_ai/assessor.py</code></td><td><code>tests/unit/test_damage_assessment_ai.py</code></td><td><span class="mat mat-simulated">Deterministic simulation</span></td><td>Stub vision; no real image model yet.</td></tr>
+      <tr><td>Fraud signals and graph</td><td><code>services/fraud_intelligence/detector.py</code></td><td><code>tests/integration/test_phase2_claim_intelligence.py</code></td><td><span class="mat mat-simulated">Deterministic simulation</span></td><td>Rule/heuristic scoring on synthetic data.</td></tr>
+      <tr><td>Settlement calculation and rules</td><td><code>services/settlement</code></td><td><code>tests/unit/test_settlement_and_rules.py</code></td><td><span class="mat mat-implemented">Implemented backend</span></td><td>Deterministic, auditable arithmetic.</td></tr>
+      <tr><td>SLA engine and predictor</td><td><code>services/sla</code></td><td><code>tests/unit/test_sla_rules_and_engine.py</code></td><td><span class="mat mat-implemented">Implemented backend</span></td><td>Sweeps are manual or API-triggered until scheduling lands.</td></tr>
+      <tr><td>Agent runtime and tool permissions</td><td><code>services/agent_runtime/gateway.py</code></td><td><code>tests/integration/test_orchestration_and_actions.py</code></td><td><span class="mat mat-implemented">Implemented backend</span></td><td>Permissioned tool calls; stub AI by default.</td></tr>
+      <tr><td>LLM gateway (provider-backed AI)</td><td><code>services/agent_runtime/llm_gateway.py</code></td><td><code>tests/unit/test_phase4_responsible_ai.py</code></td><td><span class="mat mat-ai">Provider-backed AI (off by default)</span></td><td>Default AI_PROVIDER_MODE=stub; no live provider is called.</td></tr>
+      <tr><td>External integrations (core system, payments, WhatsApp/SMS)</td><td><code>services/integrations/adapters.py</code></td><td><code>tests/integration/test_phase3_platform.py</code></td><td><span class="mat mat-mock">Mock integration</span></td><td>Default INTEGRATION_MODE=mock; no real payment or message is sent.</td></tr>
+      <tr><td>Event bus and outbox</td><td><code>services/events/bus.py</code></td><td><code>tests/integration/test_phase3_platform.py</code></td><td><span class="mat mat-mock">Mock integration</span></td><td>Events are marked published without a real broker.</td></tr>
+      <tr><td>Audit trail</td><td><code>services/claims/audit.py</code></td><td><code>tests/security/test_security_and_isolation.py</code></td><td><span class="mat mat-implemented">Implemented backend</span></td><td>Hashes payloads; not yet a tamper-evident chain.</td></tr>
+      <tr><td>Authentication</td><td><code>packages/security/auth.py</code></td><td><code>tests/security/test_demo_auth_fail_closed.py</code></td><td><span class="mat mat-simulated">Deterministic simulation</span></td><td>Demo email login only; production IdP integration is roadmap.</td></tr>
+      <tr><td>Durable workers, encrypted evidence storage, production telemetry</td><td><code>docs/roadmap.md</code></td><td><code>docs/roadmap.md</code></td><td><span class="mat mat-roadmap">Roadmap</span></td><td>Not built yet; see open GitHub issues.</td></tr>
+      </tbody>
+    </table>
+    <p>Open work is tracked in the <a href="https://github.com/sadiqgpasha89/motor-claim-ai/issues">GitHub issues</a>.</p>
+  </main>
+</body>
+</html>

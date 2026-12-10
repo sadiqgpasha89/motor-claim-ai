@@ -56,6 +56,18 @@ a:hover {
   text-align: center;
   font-weight: 500;
 }
+.banner-sticky { position: sticky; top: 0; z-index: 1000; line-height: 1.5; }
+.banner a { color: #fde68a; text-decoration: underline; }
+.banner-links, .maturity-legend { display: block; margin-top: 4px; }
+.live-status { margin-left: 12px; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+.live-status[data-state="live"] { background: #065f46; color: #d1fae5; }
+.live-status[data-state="error"] { background: #7f1d1d; color: #fee2e2; }
+.mat { display: inline-block; margin: 2px 4px 0; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: #fef3c7; color: #451a03; }
+.mat-implemented { background: #bbf7d0; }
+.mat-simulated { background: #fde68a; }
+.mat-mock { background: #bfdbfe; }
+.mat-ai { background: #e9d5ff; }
+.mat-roadmap { background: #e5e7eb; }
 
 header {
   background: rgba(255, 255, 255, 0.96);
