@@ -347,10 +347,11 @@ class EcosystemCoordination(Base):
     """Persistent end-to-end claims ecosystem coordination state (surveyor, garage, parts, logistics, repair)."""
 
     __tablename__ = "ecosystem_coordinations"
+    __table_args__ = (UniqueConstraint("claim_id"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
-    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), unique=True, index=True)
+    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), index=True)
 
     surveyor_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     surveyor_license_verified: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -409,11 +410,12 @@ class TPClaimCase(Base):
     """Third-Party (TP) liability case: its own lifecycle, queues and controls, separate from Own Damage (OD) settlement."""
 
     __tablename__ = "tp_claim_cases"
+    __table_args__ = (UniqueConstraint("claim_id"), UniqueConstraint("case_number"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
-    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), unique=True, index=True)
-    case_number: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), index=True)
+    case_number: Mapped[str] = mapped_column(String(40))
     linked_od_claim_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
     tp_category: Mapped[str] = mapped_column(String(24), default="bodily_injury", index=True)
@@ -455,11 +457,12 @@ class EVClaimCase(Base):
     """
 
     __tablename__ = "ev_claim_cases"
+    __table_args__ = (UniqueConstraint("claim_id"), UniqueConstraint("case_number"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
-    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), unique=True, index=True)
-    case_number: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), index=True)
+    case_number: Mapped[str] = mapped_column(String(40))
 
     stage: Mapped[str] = mapped_column(String(40), default="INTAKE_TRIAGE", index=True)
     queue_name: Mapped[str] = mapped_column(String(64), default="ev_triage_intake", index=True)
@@ -630,7 +633,7 @@ class RuleVersion(Base):
     version: Mapped[str] = mapped_column(String(32))
     jurisdiction: Mapped[str] = mapped_column(String(16), default="IN")
     title: Mapped[str] = mapped_column(String(200))
-    source_reference: Mapped[str] = mapped_column(String(240))
+    source_reference: Mapped[str] = mapped_column(String(500))
     owner: Mapped[str] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(24), default="published")
     payload: Mapped[dict] = mapped_column(JSON)
@@ -685,7 +688,7 @@ class OutboxEvent(Base):
     event_type: Mapped[str] = mapped_column(String(64), index=True)
     schema_version: Mapped[str] = mapped_column(String(16), default="1.0")
     correlation_id: Mapped[str] = mapped_column(String(64))
-    idempotency_key: Mapped[str] = mapped_column(String(100), unique=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     # pending -> retrying -> published | dead_letter. "published" is set only after every consumer acknowledged.
     status: Mapped[str] = mapped_column(String(24), default="pending", index=True)

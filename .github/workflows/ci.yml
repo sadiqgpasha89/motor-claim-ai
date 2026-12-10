@@ -23,6 +23,53 @@ jobs:
       - name: Run unit, integration, security & model eval tests
         run: pytest -v
 
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: motorclaim
+          POSTGRES_PASSWORD: motorclaim
+          POSTGRES_DB: motorclaim
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U motorclaim"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: motorclaim
+      DATABASE_URL: postgresql+psycopg://motorclaim:motorclaim@localhost:5432/motorclaim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -e ".[dev,postgres]"
+      - name: Fresh database upgrades to head
+        run: alembic upgrade head
+      - name: Models and migrations are consistent
+        run: alembic check
+      - name: Rollback one revision and re-apply
+        run: |
+          alembic downgrade -1
+          alembic upgrade head
+      - name: Create scratch databases for the test suites
+        run: |
+          psql -h localhost -U motorclaim -d motorclaim -c "CREATE DATABASE motorclaim_tests"
+          psql -h localhost -U motorclaim -d motorclaim -c "CREATE DATABASE motorclaim_migrations"
+      - name: Migration upgrade tests (previous revision with data) on PostgreSQL
+        env:
+          MIGRATION_TEST_DATABASE_URL: postgresql+psycopg://motorclaim:motorclaim@localhost:5432/motorclaim_migrations
+        run: pytest -v tests/integration/test_migrations.py
+      - name: Full suite on PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://motorclaim:motorclaim@localhost:5432/motorclaim_tests
+        run: pytest -v
+
   frontend-checks:
     runs-on: ubuntu-latest
     defaults:

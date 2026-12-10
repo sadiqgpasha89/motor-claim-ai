@@ -18,6 +18,17 @@ services:
     ports:
       - "6379:6379"
 
+  migrate:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.api
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://motorclaim:motorclaim@postgres:5432/motorclaim
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -34,6 +45,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      migrate:
+        condition: service_completed_successfully
 
   relay:
     build:
@@ -45,7 +58,8 @@ services:
       AI_PROVIDER_MODE: stub
       INTEGRATION_MODE: mock
     depends_on:
-      - api
+      migrate:
+        condition: service_completed_successfully
 
   web:
     build:

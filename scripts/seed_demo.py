@@ -38,12 +38,21 @@ from services.rules_engine.loader import sync_rules_to_db
 from services.workflow.risk_engine import evaluate_and_persist_risk
 
 
+def _refuse_in_production() -> None:
+    from packages.config import get_settings
+
+    if get_settings().is_production:
+        raise RuntimeError("Demo seeding and reset are disabled in production.")
+
+
 def ensure_seeded(db: Session) -> None:
+    _refuse_in_production()
     if db.query(Tenant).count() == 0:
         seed_all(db)
 
 
 def reset_and_seed(db: Session) -> None:
+    _refuse_in_production()
     db.close()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
@@ -57,6 +66,7 @@ def reset_and_seed(db: Session) -> None:
 
 
 def seed_all(db: Session) -> None:
+    _refuse_in_production()
     now = datetime.now(timezone.utc)
     sync_rules_to_db(db)
 
@@ -278,6 +288,7 @@ def seed_all(db: Session) -> None:
         is_available=True,
     )
     db.add_all([surv1, surv2, surv3, surv_exp, gar1, gar_ev, gar_busy, gar_non_net, tow1])
+    db.flush()  # PostgreSQL enforces foreign keys: parents must exist before children
 
     cust1 = Customer(
         id="cust-demo-01",
@@ -324,6 +335,7 @@ def seed_all(db: Session) -> None:
         preferred_language="en-IN",
     )
     db.add_all([cust1, cust2, cust_other, cust_ft, cust_od])
+    db.flush()  # PostgreSQL enforces foreign keys: parents must exist before children
 
     users = [
         User(id="usr-policyholder", tenant_id=t1.id, email="policyholder@demo.in", name="Aarav Deshmukh (Customer)", role="policyholder", partner_id=cust1.id),
@@ -342,6 +354,7 @@ def seed_all(db: Session) -> None:
         User(id="usr-other-tenant", tenant_id=t2.id, email="other@other.in", name="Other Tenant Handler", role="claims_handler"),
     ]
     db.add_all(users)
+    db.flush()  # PostgreSQL enforces foreign keys: parents must exist before children
 
     veh1 = Vehicle(
         id="veh-demo-01",
@@ -430,6 +443,7 @@ def seed_all(db: Session) -> None:
         first_registration_date=now - timedelta(days=420),
     )
     db.add_all([veh1, veh_ev, veh2, veh_other, veh_ft, veh_od])
+    db.flush()  # PostgreSQL enforces foreign keys: parents must exist before children
 
     pol1 = Policy(
         id="pol-demo-01",
