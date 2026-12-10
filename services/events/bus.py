@@ -22,6 +22,7 @@ import uuid
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from packages.observability.telemetry import continue_trace, span
 from services.claims.models import DeliveryAttempt, EventDelivery, OutboxEvent
 
 Handler = Callable[[Session, OutboxEvent], None]
@@ -140,8 +141,9 @@ def dispatch_pending(
                 summary["skipped"] += 1
                 continue
             try:
-                with db.begin_nested():  # a failing handler must not leave half-written rows
-                    consumer.handler(db, evt)
+                with continue_trace(evt.correlation_id), span("outbox.consume", consumer=consumer.name, event_type=evt.event_type, attempt=delivery.attempts + 1):
+                    with db.begin_nested():  # a failing handler must not leave half-written rows
+                        consumer.handler(db, evt)
             except Exception as exc:  # noqa: BLE001 - any handler failure is a delivery failure
                 delivery.attempts += 1
                 delivery.last_error = f"{type(exc).__name__}: {exc}"[:500]

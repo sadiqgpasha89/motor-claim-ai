@@ -1,0 +1,24 @@
+{
+  "version": "1.0.0",
+  "description": "Operational alert rules and SLOs. Thresholds are starting points for the demo data; production owners tune them and record the change in the pull request. Not regulatory rules, so they are not governed like rule_versions.",
+  "slos": [
+    {"id": "SLO-API-AVAIL", "title": "API availability", "objective": "99.5% of requests are not 5xx over 30 days", "signal": "api_error_rate_pct", "customer_impacting": true},
+    {"id": "SLO-API-LATENCY", "title": "API latency", "objective": "95% of requests complete within 2.5 seconds", "signal": "api_p95_seconds", "customer_impacting": true},
+    {"id": "SLO-OUTBOX-LAG", "title": "Event delivery lag", "objective": "oldest open outbox event is under 5 minutes", "signal": "outbox_oldest_age_seconds", "customer_impacting": true},
+    {"id": "SLO-SLA-BREACH", "title": "Claim stage SLAs", "objective": "no open SLA timer stays breached without an escalation", "signal": "sla_breached_open", "customer_impacting": true},
+    {"id": "SLO-PAYMENT-RECON", "title": "Payment reconciliation", "objective": "every uncertain payment is reconciled within 24 hours", "signal": "payment_unreconciled_over_24h", "customer_impacting": true}
+  ],
+  "rules": [
+    {"id": "ALERT-STALLED-CLAIMS", "title": "Claims have not moved for 24 hours", "signal": "stalled_claims", "op": ">=", "threshold": 1, "severity": "warning", "audience": "ops", "owner": "claims_manager", "escalate_to": "admin", "slo": "SLO-SLA-BREACH", "runbook": "docs/observability.md#alert-stalled-claims"},
+    {"id": "ALERT-SLA-BREACH", "title": "Open SLA timers are breached", "signal": "sla_breached_open", "op": ">=", "threshold": 1, "severity": "critical", "audience": "ops", "owner": "claims_manager", "escalate_to": "admin", "slo": "SLO-SLA-BREACH", "runbook": "docs/observability.md#alert-sla-breach"},
+    {"id": "ALERT-QUEUE-BACKLOG", "title": "Human task queue is backing up", "signal": "queue_oldest_open_task_hours", "op": ">=", "threshold": 24, "severity": "warning", "audience": "ops", "owner": "claims_manager", "escalate_to": "admin", "slo": null, "runbook": "docs/observability.md#alert-queue-backlog"},
+    {"id": "ALERT-OUTBOX-LAG", "title": "Event delivery is lagging", "signal": "outbox_oldest_age_seconds", "op": ">", "threshold": 300, "severity": "critical", "audience": "ops", "owner": "admin", "escalate_to": "admin", "slo": "SLO-OUTBOX-LAG", "runbook": "docs/observability.md#alert-outbox-lag"},
+    {"id": "ALERT-DLQ-OPEN", "title": "Dead-letter records need replay or closure", "signal": "dlq_open", "op": ">=", "threshold": 1, "severity": "warning", "audience": "ops", "owner": "admin", "escalate_to": "admin", "slo": "SLO-OUTBOX-LAG", "runbook": "docs/observability.md#alert-dlq-open"},
+    {"id": "ALERT-PROVIDER-OUTAGE", "title": "An integration or the model gateway is down", "signal": "adapters_down", "op": ">=", "threshold": 1, "severity": "critical", "audience": "ops", "owner": "admin", "escalate_to": "admin", "slo": "SLO-API-AVAIL", "runbook": "docs/observability.md#alert-provider-outage"},
+    {"id": "ALERT-PAYMENT-RECON", "title": "Payments are unreconciled for over 24 hours", "signal": "payment_unreconciled_over_24h", "op": ">=", "threshold": 1, "severity": "critical", "audience": "ops", "owner": "finance_approver", "escalate_to": "admin", "slo": "SLO-PAYMENT-RECON", "runbook": "docs/observability.md#alert-payment-recon"},
+    {"id": "ALERT-PAYMENT-PENDING", "title": "A payment has been pending for over an hour", "signal": "payment_oldest_pending_minutes", "op": ">", "threshold": 60, "severity": "warning", "audience": "ops", "owner": "finance_approver", "escalate_to": "claims_manager", "slo": "SLO-PAYMENT-RECON", "runbook": "docs/observability.md#alert-payment-pending"},
+    {"id": "ALERT-AGENT-TIMEOUTS", "title": "Agents are timing out or failing", "signal": "agent_failure_rate_pct", "op": ">", "threshold": 10, "severity": "warning", "audience": "ops", "owner": "admin", "escalate_to": "admin", "slo": null, "runbook": "docs/observability.md#alert-agent-failures", "min_samples": 10},
+    {"id": "ALERT-API-ERRORS", "title": "API 5xx rate is high", "signal": "api_error_rate_pct", "op": ">", "threshold": 2, "severity": "critical", "audience": "ops", "owner": "admin", "escalate_to": "admin", "slo": "SLO-API-AVAIL", "runbook": "docs/observability.md#alert-api-errors", "min_samples": 50},
+    {"id": "ALERT-SIU-BACKLOG", "title": "Fraud alerts are waiting for an investigator", "signal": "siu_alerts_waiting_over_72h", "op": ">=", "threshold": 1, "severity": "warning", "audience": "siu", "owner": "siu_investigator", "escalate_to": "claims_manager", "slo": null, "runbook": "docs/observability.md#alert-siu-backlog"}
+  ]
+}

@@ -32,7 +32,9 @@ from services.claims.models import (
     ToolInvocation,
 )
 from services.claims.retention import purge_expired_evidence, set_legal_hold
+from packages.observability.telemetry import metrics as telemetry_metrics
 from services.evaluation.cost_latency import cost_latency_report
+from services.observability.alerts import SIU_VIEWERS, OPS_VIEWERS, evaluate_alerts
 from services.evaluation.model_monitor import model_monitor_report
 from services.evaluation.overrides import human_override_report
 from services.evaluation.release import release_status
@@ -235,6 +237,18 @@ def human_overrides(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)),
     return human_override_report(db, user.tenant_id)
 
 
+@router.get("/operations/alerts")
+def operational_alerts(user: UserContext = Depends(require_roles(*(OPS_VIEWERS | SIU_VIEWERS))), db: Session = Depends(get_db)) -> dict[str, Any]:
+    return evaluate_alerts(db, user.tenant_id, user.role)
+
+
+@router.get("/operations/traces/{correlation_id}")
+def trace_for_correlation(correlation_id: str, user: UserContext = Depends(require_roles(*OPS_READ_ROLES))) -> dict[str, Any]:
+    from packages.observability.telemetry import recent_spans
+
+    return {"correlation_id": correlation_id, "spans": recent_spans(correlation_id=correlation_id), "note": "In-memory spans of this API instance; attach an exporter for durable storage."}
+
+
 @router.get("/operations/model-monitor")
 def model_monitor(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
     return model_monitor_report(db, user.tenant_id)
@@ -272,4 +286,10 @@ def metrics(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Ses
     ]
     for b in breaker_snapshots():
         lines.append(f'motorclaim_circuit_open{{dependency="{b["name"]}"}} {1 if b["state"] == "open" else 0}')
-    return "\n".join(lines) + "\n"
+    from services.observability.alerts import collect_signals
+
+    for name, s in sorted(collect_signals(db, t).items()):
+        if s["value"] is not None and name not in {"siu_alerts_waiting_over_72h"}:
+            lines.append(f"# TYPE motorclaim_signal_{name} gauge")
+            lines.append(f"motorclaim_signal_{name} {s['value']}")
+    return "\n".join(lines) + "\n" + telemetry_metrics.render()

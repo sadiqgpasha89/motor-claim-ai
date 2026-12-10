@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from contextlib import asynccontextmanager
 
@@ -12,6 +13,7 @@ from apps.api.schemas import LoginRequest
 from packages.config import get_settings
 from packages.contracts.errors import DomainError, ErrorCode, register_exception_handlers
 from packages.observability.logging import correlation_id_var
+from packages.observability.telemetry import metrics, parse_traceparent, span, traceparent
 from packages.security.auth import Role, UserContext, create_access_token, get_current_user, require_demo_auth
 from packages.security.ratelimit import enforce as enforce_rate_limit
 from packages.security.secrets import assert_production_secrets
@@ -77,13 +79,29 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def attach_correlation_id(request: Request, call_next):
-        cid = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+        parent = parse_traceparent(request.headers.get("traceparent", ""))
+        cid = request.headers.get("X-Correlation-ID") or (parent[0] if parent else str(uuid.uuid4()))
         token = correlation_id_var.set(cid)
+        t0 = time.perf_counter()
+        status = 500
+        route = "unmatched"
         try:
-            response = await call_next(request)
-            response.headers["X-Correlation-ID"] = cid
-            return response
+            with span("http.request", method=request.method) as sp:
+                try:
+                    response = await call_next(request)
+                    status = response.status_code
+                finally:
+                    matched = request.scope.get("route")
+                    route = getattr(matched, "path", None) or "unmatched"
+                    sp.set(route=route, status_code=status)
+                    if status >= 500:
+                        sp.status = "error"
+                response.headers["X-Correlation-ID"] = cid
+                response.headers["traceparent"] = traceparent()
+                return response
         finally:
+            metrics.inc("motorclaim_http_requests_total", help="API requests", method=request.method, route=route, status_class=f"{status // 100}xx")
+            metrics.observe("motorclaim_http_request_duration_seconds", time.perf_counter() - t0, help="API request latency", method=request.method, route=route)
             correlation_id_var.reset(token)
 
     register_exception_handlers(app)

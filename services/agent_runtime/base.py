@@ -13,6 +13,7 @@ from packages.contracts.agents import (
     DecisionIntelligence,
     ToolPermissionError,
 )
+from packages.observability.telemetry import metrics, span
 from packages.security.sanitizer import mask_text_pii
 from services.agent_runtime.actions import ControlledActionExecutor
 from services.agent_runtime.gateway import ModelGateway, ModelOutageError
@@ -61,6 +62,20 @@ class BoundedAgent(ABC):
         return f"dec-{agent_name[:6]}-{uuid.uuid4().hex[:8]}"
 
     def execute(
+        self,
+        request: AgentInvocationRequest,
+        *,
+        action_executor: ControlledActionExecutor | None = None,
+    ) -> AgentInvocationResponse:
+        with span("agent.execute", agent=self.agent_name, attempt=request.attempt_number, prompt_version=self.prompt_version) as sp:
+            response = self._execute(request, action_executor=action_executor)
+            status = getattr(response.status, "value", str(response.status))
+            sp.set(outcome=status, duration_ms=response.duration_ms)
+            metrics.inc("motorclaim_agent_runs_total", help="Agent runs by outcome", agent=self.agent_name, outcome=status)
+            metrics.observe("motorclaim_agent_run_duration_seconds", response.duration_ms / 1000.0, help="Agent run latency", agent=self.agent_name)
+            return response
+
+    def _execute(
         self,
         request: AgentInvocationRequest,
         *,
