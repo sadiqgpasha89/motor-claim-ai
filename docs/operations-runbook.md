@@ -10,3 +10,5 @@
 6. **SLA Sweep & Escalation:** The relay sweeps every tenant's open timers each cycle (`RELAY_INTERVAL_SECONDS`, default 5s), emits idempotent `SLABreached` events and enqueues escalation tasks. `POST /api/v1/orchestration/sla/sweep` runs the same sweep on demand. A paused timer does not breach; resuming extends its deadline by the paused time.
 7. **Rule Rollback:** Update `status` to `retired` on the faulty `RuleVersion` row and republish the prior immutable version.
 8. **Demo Data Reset:** Authorised `admin` or `claims_manager` can reset synthetic data via `POST /api/v1/operations/seed-reset`.
+
+See also [observability.md](observability.md) for traces, metrics, alerts, SLOs and per-alert runbooks.

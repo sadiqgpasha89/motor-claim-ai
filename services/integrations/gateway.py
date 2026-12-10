@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -15,10 +16,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from packages.contracts.errors import DomainError, ErrorCode
+from packages.observability.telemetry import span
 from packages.security.auth import Role, UserContext, enforce_claim_abac
 from packages.security.ratelimit import enforce as enforce_rate_limit
 from services.claims.audit import record_audit_event
 from services.claims.models import Approval, Claim, ToolInvocation
+from services.integrations.health import record_call as record_adapter_call
 from services.integrations.resilience import (
     CircuitOpenError,
     PermanentIntegrationError,
@@ -117,8 +120,19 @@ class ToolGateway:
         kwargs: dict[str, Any] = {"policy": policy}
         if self._sleep is not None:
             kwargs["sleep"] = self._sleep
+        def _measured_call() -> dict[str, Any]:
+            t0 = time.perf_counter()
+            try:
+                with span("adapter.call", tool=tool, port=spec["port"], claim_id=self.claim.id):
+                    out = self._call_port(tool, spec["port"], params)
+            except Exception:
+                record_adapter_call(spec["port"], ok=False, seconds=time.perf_counter() - t0)
+                raise
+            record_adapter_call(spec["port"], ok=True, seconds=time.perf_counter() - t0)
+            return out
+
         try:
-            result, attempts = call_with_resilience(lambda: self._call_port(tool, spec["port"], params), breaker=breaker, **kwargs)
+            result, attempts = call_with_resilience(_measured_call, breaker=breaker, **kwargs)
         except CircuitOpenError as exc:
             raise self._deny(tool, agent_name, ErrorCode.DEPENDENCY_UNAVAILABLE, str(exc), 503, "circuit_open") from exc
         except TransientIntegrationError as exc:

@@ -12,67 +12,10 @@ class IntegrationAdapterRegistry:
     """Replaceable enterprise integration adapters (clearly labelled DEMO / MOCK in local mode)."""
 
     def health_report(self) -> list[dict[str, Any]]:
-        settings = get_settings()
-        mode = settings.integration_mode.upper()
-        now = datetime.now(timezone.utc).isoformat()
-        return [
-            {
-                "name": "Core Policy Admin & Wording Repo",
-                "code": "core_policy",
-                "mode": f"{mode} (DEMO)",
-                "status": "healthy",
-                "latency_ms": 18,
-                "last_checked": now,
-            },
-            {
-                "name": "Core Claims Ledger",
-                "code": "core_claims",
-                "mode": f"{mode} (DEMO)",
-                "status": "healthy",
-                "latency_ms": 22,
-                "last_checked": now,
-            },
-            {
-                "name": "Payment Gateway & Bank Penny-Drop",
-                "code": "payment_gateway",
-                "mode": f"{mode} (DEMO)",
-                "status": "healthy",
-                "latency_ms": 34,
-                "last_checked": now,
-            },
-            {
-                "name": "Surveyor IIISLA Roster & Scheduling",
-                "code": "surveyor_roster",
-                "mode": f"{mode} (DEMO)",
-                "status": "healthy",
-                "latency_ms": 15,
-                "last_checked": now,
-            },
-            {
-                "name": "Garage OEM/OES Parts Rate Card",
-                "code": "parts_catalogue",
-                "mode": f"{mode} (DEMO)",
-                "status": "healthy",
-                "latency_ms": 19,
-                "last_checked": now,
-            },
-            {
-                "name": "WhatsApp / Email / SMS Notification Bus",
-                "code": "messaging_bus",
-                "mode": f"{mode} (DEMO)",
-                "status": "healthy",
-                "latency_ms": 12,
-                "last_checked": now,
-            },
-            {
-                "name": "Model Gateway (LLM / Vision / OCR)",
-                "code": "model_gateway",
-                "mode": f"{settings.ai_provider_mode.upper()} (OUTAGE_SIM={settings.ai_simulate_outage})",
-                "status": "degraded_manual_fallback" if settings.ai_simulate_outage else "healthy",
-                "latency_ms": 0 if settings.ai_simulate_outage else 42,
-                "last_checked": now,
-            },
-        ]
+        """Measured adapter health (call statistics, breaker state, readiness probe). See services/integrations/health.py."""
+        from services.integrations.health import health_report
+
+        return health_report()
 
     @staticmethod
     def validate_bank_account(account_last4: str, ifsc: str) -> dict[str, Any]:
