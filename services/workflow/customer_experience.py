@@ -167,11 +167,10 @@ def _resolve_preferences(claim: Claim, customer: Optional[Customer]) -> dict[str
     if pref_channel not in SUPPORTED_CHANNELS:
         pref_channel = "whatsapp"
 
+    # The customer's flags are a projection of the consent ledger; nothing is consented unless an opt-in is on record.
     consent_wa = bool(customer.consent_whatsapp) if customer is not None else bool(claim.whatsapp_consent)
-    if customer is not None and claim.whatsapp_consent is False:
-        consent_wa = False
-    consent_sms = bool(customer.consent_sms) if customer is not None else True
-    consent_email = bool(customer.consent_email) if customer is not None else True
+    consent_sms = bool(customer.consent_sms) if customer is not None else False
+    consent_email = bool(customer.consent_email) if customer is not None else False
     proactive_enabled = bool(customer.proactive_updates_enabled) if customer is not None else True
 
     return {
@@ -198,10 +197,10 @@ def resolve_effective_channel(
     """Enforce WhatsApp consent guardrail and channel opt-in fallback."""
     ch = requested_channel if requested_channel in SUPPORTED_CHANNELS else prefs["preferred_channel"]
     if ch == "whatsapp" and not prefs["consent_whatsapp"]:
-        fallback = "email" if prefs.get("consent_email", True) else "portal"
+        fallback = "email" if prefs.get("consent_email", False) else "portal"
         return fallback, True, "WhatsApp consent is opted out; fell back to consented channel."
-    if ch == "sms" and not prefs.get("consent_sms", True):
-        fallback = "email" if prefs.get("consent_email", True) else "portal"
+    if ch == "sms" and not prefs.get("consent_sms", False):
+        fallback = "email" if prefs.get("consent_email", False) else "portal"
         return fallback, False, "SMS opt-in disabled; fell back to email/portal."
     return ch, False, "Preferred channel consent verified."
 
@@ -1291,6 +1290,7 @@ def update_customer_communication_preferences(
     consent_sms: Optional[bool] = None,
     consent_email: Optional[bool] = None,
     proactive_updates_enabled: Optional[bool] = None,
+    consent_wording_version: str = "",
 ) -> dict[str, Any]:
     customer = db.query(Customer).filter(Customer.id == claim.customer_id).first() if claim.customer_id else None
     now = datetime.now(timezone.utc)
@@ -1309,19 +1309,20 @@ def update_customer_communication_preferences(
         if customer:
             customer.preferred_channel = preferred_channel
 
-    if consent_whatsapp is not None:
-        claim.whatsapp_consent = bool(consent_whatsapp)
-        if customer:
-            customer.consent_whatsapp = bool(consent_whatsapp)
-            customer.whatsapp_consent_updated_at = now
+    from services.privacy.consent import record_consent
 
-    if customer:
-        if consent_sms is not None:
-            customer.consent_sms = bool(consent_sms)
-        if consent_email is not None:
-            customer.consent_email = bool(consent_email)
-        if proactive_updates_enabled is not None:
-            customer.proactive_updates_enabled = bool(proactive_updates_enabled)
+    for channel, value in (("whatsapp", consent_whatsapp), ("sms", consent_sms), ("email", consent_email)):
+        if value is None:
+            continue
+        if channel != "whatsapp" and customer is None:
+            continue  # SMS/e-mail consent is only kept for identified customers
+        record_consent(
+            db, tenant_id=claim.tenant_id, action="granted" if value else "withdrawn", channel=channel, actor_id=actor.user_id,
+            source=f"preferences_api:{actor.role.value}", wording_version=consent_wording_version,
+            customer_id=customer.id if customer else None, claim_id=None if customer else claim.id,
+        )
+    if customer and proactive_updates_enabled is not None:
+        customer.proactive_updates_enabled = bool(proactive_updates_enabled)
 
     prefs = _resolve_preferences(claim, customer)
     record_audit_event(

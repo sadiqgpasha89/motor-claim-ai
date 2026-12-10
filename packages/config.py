@@ -43,6 +43,7 @@ class Settings(BaseSettings):
 
     # Distinct approvers (never the maker) needed before a governed rule version can be published.
     rule_required_approvals: int = 2
+    dsr_response_days: int = 30
 
     # Outbox relay + SLA sweeps inside the API process. Off by default; production runs services.events.worker instead or enables this.
     background_jobs_enabled: bool = False

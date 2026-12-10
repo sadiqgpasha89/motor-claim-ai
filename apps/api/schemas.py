@@ -40,7 +40,8 @@ class FNOLCreateRequest(BaseModel):
     preferred_garage_id: Optional[str] = None
     preferred_language: str = "en-IN"
     preferred_channel: str = "whatsapp"
-    whatsapp_consent: bool = True
+    whatsapp_consent: bool = False
+    consent_wording_version: str = ""
     auto_send_ack: bool = False
 
 
@@ -443,6 +444,7 @@ class CustomerPreferencesUpdateRequest(BaseModel):
     consent_sms: Optional[bool] = None
     consent_email: Optional[bool] = None
     proactive_updates_enabled: Optional[bool] = None
+    consent_wording_version: str = ""
 
 
 class ProactiveUpdateRequest(BaseModel):

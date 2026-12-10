@@ -376,7 +376,7 @@ def create_fnol_intimation(
         requires_mandatory_survey=req_survey,
         preferred_language=body.preferred_language,
         preferred_channel=body.preferred_channel,
-        whatsapp_consent=body.whatsapp_consent,
+        whatsapp_consent=False,  # set from the consent ledger below, never from a bare flag
         assigned_garage_id=body.preferred_garage_id,
         missing_documents=missing_docs,
         duplicate_candidate_claim_id=dup.id if dup else None,
@@ -396,6 +396,13 @@ def create_fnol_intimation(
     )
     db.add(claim)
     db.flush()
+    if body.whatsapp_consent:
+        from services.privacy.consent import record_consent
+
+        record_consent(
+            db, tenant_id=user.tenant_id, action="granted", channel="whatsapp", actor_id=user.user_id, source=f"fnol:{body.intake_channel}",
+            wording_version=body.consent_wording_version or "fnol-form-v1", customer_id=claim.customer_id, claim_id=None if claim.customer_id else claim.id,
+        )
 
     orch = ClaimOrchestrator(db, user)
     agent_res = orch.initialize_claim_workflow(
@@ -3775,6 +3782,7 @@ def patch_customer_preferences(
         consent_sms=body.consent_sms,
         consent_email=body.consent_email,
         proactive_updates_enabled=body.proactive_updates_enabled,
+        consent_wording_version=body.consent_wording_version,
     )
     db.commit()
     return {
