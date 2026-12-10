@@ -243,6 +243,13 @@ class Evidence(Base):
     image_quality_status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     legal_hold: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    # Extraction provenance: which engine read the file, a hash of the text it produced, per-page geometry and quality, and the review routing.
+    ocr_engine: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    ocr_engine_version: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    ocr_text_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    page_count: Mapped[int] = mapped_column(Integer, default=1)
+    ocr_pages: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    extraction_review: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
 
 class ExtractedFact(Base):
@@ -259,6 +266,34 @@ class ExtractedFact(Base):
     bbox: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     validation_status: Mapped[str] = mapped_column(String(32), default="unverified")
     verified_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # ocr_extracted -> cross_checked (agrees with the claim record) -> user_corrected -> verified (a second person confirmed it against the original).
+    value_state: Mapped[str] = mapped_column(String(24), default="ocr_extracted")
+    source: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)  # native_text | ocr | caller_text | plain_text
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+
+
+class ExtractedFactChange(Base):
+    """Append-only correction and verification history for one extracted fact, tied to the original file by hash."""
+    __tablename__ = "extracted_fact_changes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    claim_id: Mapped[str] = mapped_column(String(36), ForeignKey("claims.id"), index=True)
+    evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence.id"), index=True)
+    fact_id: Mapped[str] = mapped_column(String(36), ForeignKey("extracted_facts.id"), index=True)
+    field_name: Mapped[str] = mapped_column(String(80))
+    action: Mapped[str] = mapped_column(String(24))  # correct | verify | reject
+    previous_value: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    new_value: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    previous_state: Mapped[str] = mapped_column(String(24))
+    new_state: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    actor_id: Mapped[str] = mapped_column(String(36))
+    actor_role: Mapped[str] = mapped_column(String(40))
+    evidence_sha256: Mapped[str] = mapped_column(String(64))
+    ocr_engine: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    ocr_engine_version: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class DamageAssessment(Base):

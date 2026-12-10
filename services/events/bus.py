@@ -12,12 +12,11 @@ shortcut: consumers run in process. Replace them with a broker (Kafka, SQS) when
 """
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
-import uuid
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -87,7 +86,7 @@ def _claim_events(db: Session, *, tenant_id: str, worker_id: str, now: datetime,
             )
             .values(lease_owner=worker_id, lease_expires_at=now + timedelta(seconds=LEASE_SECONDS))
         )
-        if res.rowcount == 1:
+        if getattr(res, "rowcount", 0) == 1:
             claimed.append(eid)
     db.commit()
     if not claimed:

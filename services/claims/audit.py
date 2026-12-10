@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import uuid
@@ -9,13 +10,10 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from packages.config import get_settings
 from packages.observability.logging import get_correlation_id
-import hmac
-
 from services.claims import audit_guard  # noqa: F401  (registers the append-only ORM guard)
 from services.claims.models import AuditCheckpoint, AuditEvent, OutboxEvent
-from packages.config import get_settings
-
 
 _LOG = logging.getLogger(__name__)
 
@@ -135,7 +133,7 @@ def create_audit_checkpoint(db: Session, tenant_id: str) -> dict[str, Any]:
     created = datetime.now(timezone.utc)
     cp = AuditCheckpoint(
         tenant_id=tenant_id, seq=head.seq, head_hash=head.event_hash, created_at=created,
-        signature=sign_checkpoint(tenant_id, head.seq, head.event_hash, _naive(created).isoformat()),
+        signature=sign_checkpoint(tenant_id, head.seq or 0, head.event_hash, _naive(created).isoformat()),
     )
     db.add(cp)
     db.flush()

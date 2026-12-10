@@ -27,7 +27,8 @@ def _num(value: Any) -> Decimal | None:
 
 def cohort_labels(case: Case) -> dict[str, str]:
     inp = case.input
-    facts = inp.get("facts") if isinstance(inp.get("facts"), dict) else {}
+    raw_facts = inp.get("facts")
+    facts: dict[str, Any] = raw_facts if isinstance(raw_facts, dict) else {}
 
     def get(*keys: str) -> Any:
         for k in keys:

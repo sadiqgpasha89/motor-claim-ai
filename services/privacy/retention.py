@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
@@ -91,7 +91,7 @@ def place_hold(db: Session, user: UserContext, *, scope_type: str, scope_id: str
         raise _err("scope_type must be 'customer' or 'claim'", 422, ErrorCode.VALIDATION_ERROR)
     if len(reason.strip()) < 10 or not approval_ref.strip():
         raise _err("A reason and the reference of the written approval are required", 422, ErrorCode.VALIDATION_ERROR)
-    target = db.get(Customer if scope_type == "customer" else Claim, scope_id)
+    target: Any = db.get(Customer if scope_type == "customer" else Claim, scope_id)
     if target is None or target.tenant_id != user.tenant_id:
         raise _err("Hold target not found", 404, ErrorCode.NOT_FOUND)
     h = LegalHold(tenant_id=user.tenant_id, scope_type=scope_type, scope_id=scope_id, reason=reason.strip(), placed_by=user.user_id, approved_by=approval_ref.strip()[:64])

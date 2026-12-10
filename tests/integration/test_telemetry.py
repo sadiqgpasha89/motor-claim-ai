@@ -14,7 +14,7 @@ from packages.observability import telemetry as tel
 from packages.security.auth import Role
 from services.agent_runtime.gateway import ModelGateway
 from services.claims.db import SessionLocal
-from services.claims.models import Claim, DeadLetterRecord, FraudAlert, OutboxEvent, Payment, SLATimer, Settlement
+from services.claims.models import Claim, DeadLetterRecord, FraudAlert, OutboxEvent, Payment, Settlement, SLATimer
 from services.events.bus import dispatch_pending
 from services.integrations import health
 from services.integrations.resilience import reset_breakers

@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { ProvenanceBadge, RiskTierBadge, SlaBadge, StatusPill } from "@/components/Badges";
 import { ClaimExecutionChain } from "@/components/ClaimExecutionChain";
+import { EvidenceFactViewer } from "@/components/EvidenceFactViewer";
 import { MotorClaimTracker } from "@/components/MotorClaimTracker";
 
 type TabId = "overview" | "customer_experience" | "orchestration" | "ecosystem" | "decisions" | "evidence" | "damage_estimate" | "siu" | "settlement" | "audit";
@@ -553,7 +554,6 @@ export default function Claim360Page() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [factEdits, setFactEdits] = useState<Record<string, string>>({});
   const [reworkFrom, setReworkFrom] = useState("estimate_validation");
   const [reworkTo, setReworkTo] = useState("damage_assessment");
   const [reworkInstructions, setReworkInstructions] = useState("Verify repair vs replacement teardown evidence.");
@@ -1733,40 +1733,11 @@ export default function Claim360Page() {
 
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">Extracted Facts & Human Verification</h2>
+                <h2 className="text-base font-bold text-slate-900">Extracted Facts, Source Page & Correction History</h2>
                 <ProvenanceBadge kind="extracted" />
               </div>
-              {data.extracted_facts.map((f) => (
-                <div key={f.id} className="p-3 border border-slate-200 rounded-lg text-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold">{f.field_name}</span>
-                    <span className="font-semibold uppercase">{f.validation_status} (conf {f.confidence})</span>
-                  </div>
-                  <div>Extracted: <code className="bg-slate-100 px-1.5 py-0.5 rounded">{f.extracted_value}</code></div>
-                  {f.verified_value && <div>Verified: <strong className="text-emerald-800">{f.verified_value}</strong></div>}
-                  <div className="flex gap-2">
-                    <input
-                      placeholder="Verified / corrected value..."
-                      value={factEdits[f.id] ?? f.extracted_value}
-                      onChange={(e) => setFactEdits({ ...factEdits, [f.id]: e.target.value })}
-                      className="flex-1 px-2 py-1 border border-slate-300 rounded"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        runAction(
-                          "Verify Fact",
-                          `/api/v1/claims/${claimId}/evidence/${f.evidence_id}/facts/${f.id}`,
-                          "PATCH",
-                          { verified_value: factEdits[f.id] ?? f.extracted_value, validation_status: "verified" }
-                        )
-                      }
-                      className="px-3 py-1 bg-slate-900 text-white rounded font-semibold"
-                    >
-                      Confirm
-                    </button>
-                  </div>
-                </div>
+              {token && data.evidence.map((ev) => (
+                <EvidenceFactViewer key={ev.id} claimId={claimId} evidenceId={ev.id} token={token} onChanged={loadClaim} />
               ))}
             </div>
           </div>

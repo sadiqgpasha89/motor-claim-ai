@@ -151,7 +151,7 @@ def release_status(provider: str, *, records: Optional[list[dict[str, Any]]] = N
     matching.sort(key=lambda r: r["decided_at"])
     latest = matching[-1] if matching else None
     approved = latest is not None and latest["decision"] == "approved"
-    fresh = approved and _same_binding(latest["manifest"], binding, BOUND_KEYS)
+    fresh = latest is not None and approved and _same_binding(latest["manifest"], binding, BOUND_KEYS)
     history = [{"release_id": r["manifest"].get("release_id"), "decision": r["decision"], "approver_id": r["approver_id"], "decided_at": r["decided_at"],
                 "provider": r["manifest"]["binding"]["provider"], "model_id": r["manifest"]["binding"]["model_id"],
                 "prompt_fingerprint": r["manifest"]["binding"]["prompt_fingerprint"], "gate_verdict": r["manifest"].get("evidence", {}).get("gate_verdict")}
@@ -159,7 +159,7 @@ def release_status(provider: str, *, records: Optional[list[dict[str, Any]]] = N
     previous = [h for h in history if h["decision"] == "approved" and not (latest and h["release_id"] == latest["manifest"].get("release_id"))]
     return {
         "provider": provider, "binding": binding, "approved": approved, "evaluation_current": bool(fresh),
-        "release_id": latest["manifest"].get("release_id") if approved else None, "approver_id": latest["approver_id"] if approved else None,
+        "release_id": latest["manifest"].get("release_id") if latest is not None and approved else None, "approver_id": latest["approver_id"] if latest is not None and approved else None,
         "revoked": bool(latest and latest["decision"] == "revoked"), "invalid_records": len(records) - len(valid),
         "rollback_ready": bool(previous), "rollback_target": previous[-1] if previous else None, "history": history,
     }

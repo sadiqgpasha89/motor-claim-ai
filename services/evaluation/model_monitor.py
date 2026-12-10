@@ -82,8 +82,8 @@ def fraud_disposition_report(db: Session, tenant_id: str) -> dict[str, Any]:
     overall = _pct(len(fp), len(decided))
     rows = []
     for a in decided:
-        claim = claims.get(a.claim_id)
-        rows.append((cohort_of(claim, customers.get(claim.customer_id) if claim else None), a.status in FALSE_POSITIVE_STATUSES))
+        claim = claims.get(a.claim_id or "")
+        rows.append((cohort_of(claim, customers.get(claim.customer_id or "") if claim else None), a.status in FALSE_POSITIVE_STATUSES))
     table, flags = _rates_by_cohort(rows, overall, "fraud false-positive rate")
     return {"alerts_total": len(alerts), "alerts_decided": len(decided), "false_positives": len(fp), "false_positive_rate_pct": overall, "by_cohort": table, "alerts": flags,
             "policy": "A fraud score only raises an alert for an investigator; it cannot reject a claim or hold a payment without an authorised human decision."}
@@ -97,8 +97,8 @@ def override_report(db: Session, tenant_id: str) -> dict[str, Any]:
     overall = _pct(len(overridden), len(approvals))
     rows = []
     for a in approvals:
-        claim = claims.get(a.claim_id)
-        rows.append((cohort_of(claim, customers.get(claim.customer_id) if claim else None), a.decision != "approved"))
+        claim = claims.get(a.claim_id or "")
+        rows.append((cohort_of(claim, customers.get(claim.customer_id or "") if claim else None), a.decision != "approved"))
     table, flags = _rates_by_cohort(rows, overall, "human override rate")
     cfg = responsible_ai_controls(db)["human_override"]
     if len(approvals) >= cfg["min_decisions_for_alert"] and overall > cfg["override_rate_alert_pct"]:

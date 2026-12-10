@@ -97,8 +97,10 @@ def test_tampering_unregistered_keys_and_wrong_roles_are_rejected(approver):
 
 
 def test_revocation_rolls_back_and_the_previous_approval_is_the_rollback_target(approver):
-    first = manifest(); first["binding"]["prompt_fingerprint"] = "a" * 16
-    second = manifest(); second["binding"]["prompt_fingerprint"] = "b" * 16
+    first = manifest()
+    first["binding"]["prompt_fingerprint"] = "a" * 16
+    second = manifest()
+    second["binding"]["prompt_fingerprint"] = "b" * 16
     r1 = sign(approver, first, at=NOW - timedelta(days=2))
     r2 = sign(approver, second, at=NOW - timedelta(days=1))
     # second prompt set is the one live now

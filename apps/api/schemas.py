@@ -47,7 +47,9 @@ class FNOLCreateRequest(BaseModel):
 
 class FactCorrectionRequest(BaseModel):
     verified_value: str
-    validation_status: str = "corrected"
+    action: str = "correct"  # correct: change the value | verify: a second person confirms the current value against the original
+    reason: str = ""
+    validation_status: str = "corrected"  # ignored: the state follows the action
 
 
 class DamageReviewRequest(BaseModel):

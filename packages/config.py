@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     evidence_storage_dir: str = "./evidence_store"
     max_upload_size_mb: int = 25
+    ocr_languages: str = "eng"  # Tesseract language codes, for example eng+hin when the hin language pack is installed
 
     ai_provider_mode: str = "stub"  # stub | gemini | anthropic
     ai_simulate_outage: bool = False

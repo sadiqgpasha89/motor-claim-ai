@@ -6,7 +6,14 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from apps.api.schemas import AiOutageToggleRequest, DLQActionRequest, RuleActionRequest, RuleDraftRequest, RuleSimulateRequest, SettlementWorkbenchRequest
+from apps.api.schemas import (
+    AiOutageToggleRequest,
+    DLQActionRequest,
+    RuleActionRequest,
+    RuleDraftRequest,
+    RuleSimulateRequest,
+    SettlementWorkbenchRequest,
+)
 from packages.contracts.errors import DomainError, ErrorCode
 from packages.security.auth import INTERNAL_ROLES, Role, UserContext, get_current_user, require_demo_auth, require_roles
 from services.agent_runtime.contracts import AGENT_CAPABILITY_CONTRACTS, OPERATIONS_AGENTS, ORCHESTRATION_ORDER
@@ -25,8 +32,8 @@ from services.claims.models import (
     User,
 )
 from services.integrations.adapters import IntegrationAdapterRegistry
-from services.rules_engine.knowledge import HybridPolicyRetriever, load_rate_card
 from services.rules_engine import governance as rule_gov
+from services.rules_engine.knowledge import HybridPolicyRetriever, load_rate_card
 from services.rules_engine.loader import sync_rules_to_db
 from services.settlement.workbench import build_settlement_workbench, inputs_from_mapping
 from services.workflow.ecosystem import build_ecosystem_dashboard, serialize_provider_scorecard
