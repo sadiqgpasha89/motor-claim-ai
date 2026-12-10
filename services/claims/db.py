@@ -49,10 +49,26 @@ def _ensure_sqlite_claim_columns() -> None:
                 conn.execute(text(f"ALTER TABLE claims ADD COLUMN {col} {col_def}"))
 
 
+def _ensure_audit_columns() -> None:
+    """Additive upgrade for databases created before audit sequence numbers existed."""
+    inspector = inspect(engine)
+    if "audit_events" not in inspector.get_table_names():
+        return
+    if "seq" not in {c["name"] for c in inspector.get_columns("audit_events")}:
+        # Triggers block UPDATE/DELETE only, so the additive DDL is unaffected.
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE audit_events ADD COLUMN seq INTEGER"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_events_tenant_seq ON audit_events (tenant_id, seq)"))
+
+
 def init_db() -> None:
+    import services.claims.audit_guard as audit_guard
     import services.claims.models  # noqa: F401
 
+    _ensure_audit_columns()
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as conn:
+        audit_guard.install_audit_triggers(conn)
     _ensure_sqlite_claim_columns()
 
 

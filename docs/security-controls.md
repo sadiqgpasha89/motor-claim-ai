@@ -39,17 +39,34 @@ finance role, an approved settlement, an idempotency key, and pays only the sett
 | Tool-call authorisation | Built | The tool gateway. |
 | Output validation | Built | `validate_model_output`: size, forbidden decisions, raw PII. A failure needs a human. |
 | Rate limits | Built | Failed logins (10 per minute), tool calls and LLM calls per user. In process memory. |
-| Audit-log integrity | Built | SHA-256 hash chain. `GET /operations/audit/integrity` finds the first broken event. |
+| Audit-log integrity | Built | SHA-256 hash chain, per-tenant sequence numbers, append-only triggers, signed checkpoints. `GET /operations/audit/integrity` and `python -m scripts.verify_audit` find the first broken event or gap. |
 | Segregation of duties | Built | The maker cannot be the checker. The approval maker cannot run the approved action. |
 | Payment authorisation | Built | Finance role, approved settlement, MFA step-up (when on), idempotency, no double payment. |
 | Disaster recovery and incident response | Documented | See the runbook below. |
 
 ## Audit chain
 
-Each audit event stores the hash of the previous event and its own hash. A change to any field, or to any earlier event,
-breaks the chain at that point. Events from before this change have no hash. They are counted and not checked.
+Each audit event stores a per-tenant sequence number, the hash of the previous event and its own hash. A change to any
+field, a deleted, reordered or inserted event, or a gap in the sequence breaks verification at that point. Events from
+before the chain existed have no hash. They are counted and not checked.
 
-`shortcut:` the chain assumes one writer per tenant. With many API instances, add a per-tenant lock or sequence.
+**Append-only.** The application cannot update or delete audit rows (ORM guard), and database triggers (SQLite and
+PostgreSQL) reject UPDATE and DELETE from any client. In production also run the application with a database role that has
+INSERT and SELECT only on `audit_events` and `audit_checkpoints`. A database owner can still drop a trigger, which is why
+tampering must also be *detectable*.
+
+**Concurrency.** `(tenant_id, seq)` is unique. If two writers race, the loser's commit fails and it retries on the new head,
+so the chain can never fork.
+
+**Signed checkpoints.** `POST /operations/audit/checkpoints` signs the current head (HMAC-SHA256, key `AUDIT_SIGNING_KEY`,
+falling back to `JWT_SECRET_KEY`; use a separate key in production). A deleted tail looks like a valid shorter chain, so
+export each checkpoint to immutable storage (object lock/WORM, or a separate audit account) on a schedule. After a restore,
+or at any time, verify against the exported copies: `POST /operations/audit/verify` or
+`python -m scripts.verify_audit --tenant TENANT --checkpoint cp.json`. The command exits non-zero on tampering, so run it
+on a schedule and alert on failure. Failures are also logged as `AUDIT_CHAIN_BROKEN` / `AUDIT_CHECKPOINT_MISMATCH`.
+
+**Not done yet (needs infrastructure/policy):** automatic export of checkpoints to WORM storage, role-separated database
+accounts, and the access, export, retention and legal-hold procedures for audit data.
 
 ## Disaster recovery and incident response (runbook)
 

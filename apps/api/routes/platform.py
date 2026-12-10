@@ -21,7 +21,7 @@ from packages.security.auth import (
 )
 from packages.security.mfa import demo_secret_for, totp, verify_totp
 from services.agent_runtime.llm_gateway import LLMGateway
-from services.claims.audit import record_audit_event, verify_audit_chain
+from services.claims.audit import create_audit_checkpoint, record_audit_event, verify_audit_chain
 from services.claims.db import get_db
 from services.claims.models import (
     AgentExecutionRecord,
@@ -156,6 +156,27 @@ def recover_workflows(stall_minutes: int = 15, user: UserContext = Depends(requi
 @router.get("/operations/audit/integrity")
 def audit_integrity(user: UserContext = Depends(require_roles(*OPS_READ_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
     return verify_audit_chain(db, user.tenant_id)
+
+
+@router.post("/operations/audit/verify")
+def audit_verify_with_checkpoints(
+    body: dict[str, Any],
+    user: UserContext = Depends(require_roles(*OPS_READ_ROLES)),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Verify the chain against signed checkpoints exported earlier (for example after a database restore)."""
+    return verify_audit_chain(db, user.tenant_id, checkpoints=list(body.get("checkpoints", [])))
+
+
+@router.post("/operations/audit/checkpoints")
+def audit_create_checkpoint(user: UserContext = Depends(require_roles(*OPS_ROLES)), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Sign the current chain head. Store the returned document in immutable storage outside the database."""
+    try:
+        doc = create_audit_checkpoint(db, user.tenant_id)
+    except ValueError as exc:
+        raise DomainError(ErrorCode.STATE_CONFLICT, str(exc), status_code=409) from exc
+    db.commit()
+    return doc
 
 
 @router.post("/claims/{claim_id}/legal-hold")

@@ -263,6 +263,11 @@ def test_audit_chain_verifies_and_detects_tampering(client, claim_id):
     try:
         victim = db.query(AuditEvent).filter(AuditEvent.claim_id == claim_id, AuditEvent.event_hash != "").first()
         original = dict(victim.details)
+        # A privileged actor first has to remove the database guard; the chain must still expose the edit.
+        from services.claims.audit_guard import drop_audit_triggers, install_audit_triggers
+
+        with db.get_bind().begin() as conn:
+            drop_audit_triggers(conn)
         db.execute(update(AuditEvent).where(AuditEvent.id == victim.id).values(details={"tampered": True}))
         db.commit()
         broken = verify_audit_chain(db, victim.tenant_id)
@@ -270,6 +275,8 @@ def test_audit_chain_verifies_and_detects_tampering(client, claim_id):
         db.execute(update(AuditEvent).where(AuditEvent.id == victim.id).values(details=original))
         db.commit()
         assert verify_audit_chain(db, victim.tenant_id)["ok"] is True
+        with db.get_bind().begin() as conn:
+            install_audit_triggers(conn)
     finally:
         db.close()
 
