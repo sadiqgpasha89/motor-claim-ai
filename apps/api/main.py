@@ -61,6 +61,9 @@ def create_app() -> FastAPI:
     assert_production_secrets(settings)
     from services.evaluation.release import assert_model_release_approved
 
+    from services.agent_runtime.providers import validate_provider_config
+
+    validate_provider_config(settings)  # an unsupported mode or a live mode with no key stops startup
     assert_model_release_approved(settings)  # a live model needs a signed release approval, in every environment
     app = FastAPI(
         title=settings.app_name,

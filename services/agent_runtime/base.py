@@ -16,7 +16,7 @@ from packages.contracts.agents import (
 from packages.observability.telemetry import metrics, span
 from packages.security.sanitizer import mask_text_pii
 from services.agent_runtime.actions import ControlledActionExecutor
-from services.agent_runtime.gateway import ModelGateway, ModelOutageError
+from services.agent_runtime.gateway import ModelGateway, ModelOutageError, reset_agent_context, set_agent_context
 
 
 class AgentTimeoutError(Exception):
@@ -68,7 +68,11 @@ class BoundedAgent(ABC):
         action_executor: ControlledActionExecutor | None = None,
     ) -> AgentInvocationResponse:
         with span("agent.execute", agent=self.agent_name, attempt=request.attempt_number, prompt_version=self.prompt_version) as sp:
-            response = self._execute(request, action_executor=action_executor)
+            ctx = set_agent_context(self.agent_name, self.prompt_version)
+            try:
+                response = self._execute(request, action_executor=action_executor)
+            finally:
+                reset_agent_context(ctx)
             status = getattr(response.status, "value", str(response.status))
             sp.set(outcome=status, duration_ms=response.duration_ms)
             metrics.inc("motorclaim_agent_runs_total", help="Agent runs by outcome", agent=self.agent_name, outcome=status)

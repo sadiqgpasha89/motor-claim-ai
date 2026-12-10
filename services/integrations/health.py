@@ -109,11 +109,22 @@ def health_report() -> list[dict[str, Any]]:
     from services.agent_runtime.gateway import ModelGateway
 
     outage = ModelGateway.is_outage_active()
+    gw = ModelGateway.status()
+    ws = window_stats("model_gateway")
+    live = gw["client_configured"]
+    if outage:
+        status = "degraded_manual_fallback"
+    elif gw["is_stub"]:
+        status = "healthy"
+    elif not live:
+        status = "down"
+    else:
+        status = _status(ws, True, (gw["breaker"] or {}).get("state", "closed"))
     out.append({
         "name": "Model Gateway (LLM / Vision / OCR)", "code": "model_gateway", "mode": f"{settings.ai_provider_mode.upper()} (OUTAGE_SIM={settings.ai_simulate_outage})",
-        "is_mock": settings.ai_provider_mode == "stub", "status": "degraded_manual_fallback" if outage else "healthy",
-        "latency_ms": window_stats("model_gateway")["p50_ms"], "p95_ms": window_stats("model_gateway")["p95_ms"], "error_rate_pct": window_stats("model_gateway")["error_rate_pct"],
-        "calls_in_window": window_stats("model_gateway")["calls"], "window_seconds": WINDOW_SECONDS, "breaker": "n/a",
-        "source": "measured_calls" if window_stats("model_gateway")["calls"] else "outage_flag_only", "last_checked": now,
+        "is_mock": gw["is_stub"], "status": status, "latency_ms": ws["p50_ms"], "p95_ms": ws["p95_ms"], "error_rate_pct": ws["error_rate_pct"],
+        "calls_in_window": ws["calls"], "window_seconds": WINDOW_SECONDS, "breaker": (gw["breaker"] or {}).get("state", "n/a"),
+        "active_model": gw["active_model"], "client_configured": gw["client_configured"],
+        "source": "measured_calls" if ws["calls"] else "outage_flag_only", "last_checked": now,
     })
     return out
