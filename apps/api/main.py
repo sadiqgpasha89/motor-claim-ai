@@ -67,7 +67,14 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "service": "motor-claim-ai-api", "mode": "DEMO_SYNTHETIC"}
+        return {
+            "status": "ok",
+            "service": "motor-claim-ai-api",
+            "mode": "DEMO_SYNTHETIC",
+            "environment": settings.app_env,
+            "ai_provider_mode": settings.ai_provider_mode,
+            "integration_mode": settings.integration_mode,
+        }
 
     @app.post("/api/v1/auth/login", dependencies=[Depends(require_demo_auth)])
     def login(body: LoginRequest, db: Session = Depends(get_db)):
